@@ -102,6 +102,17 @@ public class MySQLManager extends SqlDatabase {
     }
 
     @Override
+    protected String upsertExtraPagesSql() {
+        return "INSERT INTO shinventorypages_extra_pages (uuid, extra_pages, updated) VALUES (?, ?, ?) "
+            + "ON DUPLICATE KEY UPDATE extra_pages = VALUES(extra_pages), updated = VALUES(updated)";
+    }
+
+    @Override
+    protected String lockRowSuffix() {
+        return " FOR UPDATE";
+    }
+
+    @Override
     protected String createSettingsTableSql() {
         return "CREATE TABLE IF NOT EXISTS `shinventorypages_page_settings` ("
             + "`uuid` VARCHAR(36) NOT NULL,"
@@ -150,11 +161,18 @@ public class MySQLManager extends SqlDatabase {
             + "`uuid` VARCHAR(36) NOT NULL PRIMARY KEY,"
             + "`helmet` TEXT, `chestplate` TEXT, `leggings` TEXT, `boots` TEXT, `off_hand` TEXT"
             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+        String extraPages = "CREATE TABLE IF NOT EXISTS `shinventorypages_extra_pages` ("
+            + "`uuid` VARCHAR(36) NOT NULL,"
+            + "`extra_pages` INT NOT NULL DEFAULT 0,"
+            + "`updated` BIGINT NOT NULL,"
+            + "PRIMARY KEY(`uuid`)"
+            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
         try {
             return withConnection(connection -> {
                 try (Statement statement = connection.createStatement()) {
                     statement.execute(pages);
                     statement.execute(equipment);
+                    statement.execute(extraPages);
                     if (!columnExists(connection, plugin.getConfigManager().getMysqlDatabase(), "player_equipment", "currentPage")) {
                         statement.executeUpdate("ALTER TABLE `player_equipment` ADD COLUMN `currentPage` INT DEFAULT 1;");
                         plugin.getLogger().info("Column 'currentPage' added to 'player_equipment'.");

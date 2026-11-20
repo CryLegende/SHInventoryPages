@@ -462,6 +462,27 @@ public final class PagesMenu implements Listener {
         }
     }
 
+    /**
+     * Nombre de pages du joueur changé pendant qu'un menu des pages est ouvert : la liste est redessinée (rouverte si
+     * elle change de taille) ; les réglages d'une page qui n'est plus accessible ramènent à la liste.
+     */
+    public void refresh(Player player) {
+        if (!(player.getOpenInventory().getTopInventory().getHolder(false) instanceof Menu)) return;
+        later(player, online -> {
+            if (!(online.getOpenInventory().getTopInventory().getHolder(false) instanceof Menu menu)) return;
+            PlayerInventoryData data = manager.getPlayerData(online.getUniqueId());
+            if (data == null) return;
+            if (menu.settingsPage > 0) {
+                if (menu.settingsPage > data.getMaxPages()) openList(online);
+                return;
+            }
+            int shown = shownPages(data);
+            int columns = columns(shown);
+            if (menu.inventory.getSize() == ((shown + columns - 1) / columns + 2) * 9) renderList(online, menu, data);
+            else openList(online);
+        });
+    }
+
     /** Page changée (clic du menu, sélecteur, touche) pendant que la liste est ouverte : la page portée affichée suit. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPageSwitch(PlayerPageSwitchEvent event) {

@@ -4,7 +4,7 @@
 
 # SHInventoryPages
 
-*Pages d'inventaire supplémentaires, nombre selon la permission, sauvegardées en base de données.*
+*Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.*
 
 <img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
 
@@ -14,7 +14,9 @@
 
 ## Présentation
 
-Pages d'inventaire supplémentaires, nombre selon la permission, sauvegardées en base de données.
+Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.
+
+- **Pages obtenues** : chaque joueur a les pages de base (`inventory.default_pages`) plus les pages qu'il a obtenues, gardées en base (`shinventorypages_extra_pages`) et plafonnées par `inventory.max_possible_pages`. `/shinventorypages pages add <joueur> [n]` ajoute des pages sans ordre d'obtention : deux récompenses d'une page donnent deux pages, quelle que soit celle reçue en premier. Le joueur voit sa nouvelle page dès l'écriture en base (sélecteur, menu ouvert, message), connecté ou non au moment de la commande ; aucune permission n'est relue. Une page retirée garde son contenu, cachée sous son numéro, et le rend quand elle est redonnée.
 
 - **Débordement multi-piles** : un objet donné à un joueur dont l'inventaire porté est plein (`/give`, reste d'un don de plugin à ses pieds, bloc qu'il vient de casser) est découpé selon sa taille de pile (`max_stack_size` compris) et rangé dans les pages suivantes : piles partielles puis emplacements vides, page par page. Rien n'est jamais rangé deux fois ni perdu : ce qui ne tient nulle part reste au sol. Décidé avant WildStacker, qui n'empile que le reste ; les piles gérées par WildStacker (quantité cachée) ne sont jamais touchées.
 - **Ramassage vers les pages** : un objet au sol que le joueur touche alors que son inventaire porté n'en peut rien prendre (butin d'une créature, objet jeté, pile empilée par WildStacker) est rangé dans ses autres pages au lieu de rester au sol. Les règles de ramassage de l'île (SuperiorSkyblock2) et le drapeau `item-pickup` des régions WorldGuard s'appliquent comme au ramassage normal. WildStacker relit la quantité de la pile après le ramassage : rien n'est compté deux fois.
@@ -79,6 +81,10 @@ Racine d'administration `/shinventorypages`, alias `/ship`. Chaque sous-commande
 | `/shinventorypages saveall` | Écrit les pages de tous les joueurs | `shinventorypages.admin.saveall` |
 | `/shinventorypages info <joueur>` | Pages d'un joueur : contenu, pages cachées et illisibles | `shinventorypages.admin.info` |
 | `/shinventorypages recover <fichier> [force]` | Réimporte un fichier de `unsaved/` (joueur hors ligne). Mode réseau : refuse un fichier d'une session dépassée par un autre serveur, sauf `force`. | `shinventorypages.admin.recover` |
+| `/shinventorypages pages add <joueur> [n]` | Donne `n` pages en plus (1 sans `n`), joueur connecté ou non (déjà venu) ; effet immédiat | `shinventorypages.admin.pages` |
+| `/shinventorypages pages remove <joueur> [n]` | Retire `n` pages obtenues (1 sans `n`) ; une page retirée garde son contenu, cachée | `shinventorypages.admin.pages` |
+| `/shinventorypages pages set <joueur> <n>` | Met le joueur à `n` pages au total | `shinventorypages.admin.pages` |
+| `/shinventorypages pages show <joueur>` | Nombre de pages du joueur, dont pages obtenues | `shinventorypages.admin.pages` |
 | `/shinventorypages history <joueur>` | Historique de toutes les pages d'un joueur, connecté ou non | `shinventorypages.history` |
 
 ## Permissions
@@ -86,14 +92,12 @@ Racine d'administration `/shinventorypages`, alias `/ship`. Chaque sous-commande
 | Permission | Description | Par défaut |
 |---|---|---|
 | `shinventorypages.*` | Grants all permissions for SHInventoryPages. | `op` |
-| `shinventorypages.admin` | Toutes les sous-commandes d'administration (parent des quatre suivantes) | `op` |
-| `shinventorypages.admin.reload`, `.saveall`, `.info`, `.recover` | Une permission par sous-commande | `false` |
+| `shinventorypages.admin` | Toutes les sous-commandes d'administration (parent des cinq suivantes) | `op` |
+| `shinventorypages.admin.reload`, `.saveall`, `.info`, `.recover`, `.pages` | Une permission par sous-commande | `false` |
 | `shinventorypages.history` | Ouvre l'historique des pages d'un joueur (`/shinventorypages history <joueur>`) | `op` |
 | `shinventorypages.history.restore` | Copier un objet de l'historique, restaurer une page | `op` |
 | `shinventorypages.menu` | Menu des pages (`/pages`, shift + clic sur le sélecteur) et `/pages <numéro>` | `true` |
 | `shinventorypages.menu.customize` | Icône, nom et réserve de chaque page, depuis le menu | `true` |
-| `shinventorypages.pages.*` | Plafond de pages (`max_possible_pages`) | `false` |
-| `shinventorypages.pages.<n>` | Donne `n` pages au joueur (ex. `shinventorypages.pages.5`) ; non déclaré, géré dynamiquement | `op` (non déclaré) |
 
 ## Configuration
 
@@ -105,7 +109,7 @@ plugins/SHInventoryPages/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-Tables du mode réseau et des réglages de pages (`shinventorypages_page_settings`, créée au démarrage) : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
+Tables des pages obtenues (`shinventorypages_extra_pages`), du mode réseau et des réglages de pages (`shinventorypages_page_settings`), créées au démarrage : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
 
 ## Compilation
 

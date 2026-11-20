@@ -86,6 +86,18 @@ public class SQLiteManager extends SqlDatabase {
     }
 
     @Override
+    protected String upsertExtraPagesSql() {
+        return "INSERT INTO shinventorypages_extra_pages (uuid, extra_pages, updated) VALUES (?, ?, ?) "
+            + "ON CONFLICT(uuid) DO UPDATE SET extra_pages = excluded.extra_pages, updated = excluded.updated";
+    }
+
+    /** Une seule connexion, utilisée sous verrou : la transaction suffit. */
+    @Override
+    protected String lockRowSuffix() {
+        return "";
+    }
+
+    @Override
     protected String createSettingsTableSql() {
         return "CREATE TABLE IF NOT EXISTS shinventorypages_page_settings ("
             + "uuid VARCHAR(36) NOT NULL, page_number INTEGER NOT NULL, icon TEXT, name VARCHAR(48), reserved INTEGER NOT NULL DEFAULT 0,"
@@ -121,6 +133,8 @@ public class SQLiteManager extends SqlDatabase {
                         + "PRIMARY KEY (uuid, page_number));");
                     statement.execute("CREATE TABLE IF NOT EXISTS player_equipment ("
                         + "uuid VARCHAR(36) PRIMARY KEY, helmet TEXT, chestplate TEXT, leggings TEXT, boots TEXT, off_hand TEXT);");
+                    statement.execute("CREATE TABLE IF NOT EXISTS shinventorypages_extra_pages ("
+                        + "uuid VARCHAR(36) PRIMARY KEY, extra_pages INTEGER NOT NULL DEFAULT 0, updated BIGINT NOT NULL);");
                     if (!columnExists(conn, "player_equipment", "currentPage")) {
                         statement.executeUpdate("ALTER TABLE player_equipment ADD COLUMN currentPage INTEGER DEFAULT 1;");
                         plugin.getLogger().info("Column 'currentPage' added to 'player_equipment'.");

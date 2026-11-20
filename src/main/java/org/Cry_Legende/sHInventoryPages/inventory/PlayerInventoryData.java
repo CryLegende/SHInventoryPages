@@ -34,6 +34,8 @@ public class PlayerInventoryData {
     private final UUID uuid;
     private int currentPage = 1;
     private int maxPages;
+    /** Pages obtenues en plus des pages de base (inventory.default_pages), telles qu'en base. */
+    private int extraPages;
     private final Map<Integer, ItemStack[]> pages = new HashMap<>();
     private final Map<Integer, Integer> versions = new HashMap<>();
     private final Map<Integer, Integer> savedVersions = new HashMap<>();
@@ -91,6 +93,15 @@ public class PlayerInventoryData {
      */
     public void setMaxPages(int newMax) {
         this.maxPages = Math.max(1, newMax);
+    }
+
+    public int getExtraPages() {
+        return extraPages;
+    }
+
+    /** Pages obtenues en plus des pages de base ; le nombre de pages accessibles en découle (InventoryManager). */
+    public void setExtraPages(int extraPages) {
+        this.extraPages = Math.max(0, extraPages);
     }
 
     public boolean isCurrentPageHidden() {

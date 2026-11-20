@@ -205,10 +205,6 @@ public class ConfigManager {
         return Math.max(0, config.getInt("inventory.capture_interval", 5));
     }
 
-    public int getPermissionCheckInterval() {
-        return Math.max(0, config.getInt("inventory.permission_check_interval", 5));
-    }
-
     // --- Overflow ---
     public boolean isOverflowEnabled() {
         return config.getBoolean("overflow.enabled", true);

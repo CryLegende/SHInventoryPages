@@ -58,6 +58,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.IntConsumer;
+import java.util.function.IntUnaryOperator;
 import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 
@@ -78,7 +79,6 @@ import static org.Cry_Legende.sHInventoryPages.inventory.PlayerInventoryData.PAG
  */
 public class InventoryManager implements ISHInventoryPagesAPI {
 
-    private static final String PAGE_PERMISSION = "shinventorypages.pages.";
     private static final int MAX_LOAD_ATTEMPTS = 3;
     /** Délai de ramassage d'un objet que personne ne peut ramasser (ItemEntity#setNeverPickUp). */
     public static final int NEVER_PICKUP_DELAY = Short.MAX_VALUE;
@@ -108,6 +108,8 @@ public class InventoryManager implements ISHInventoryPagesAPI {
      * les mondes tiqués en parallèle, deux joueurs de mondes différents peuvent changer de page dans le même tick.
      */
     private final Set<UUID> switching = ConcurrentHashMap.newKeySet();
+    /** Joueurs dont le nombre de pages a changé alors que leur page portée ne pouvait pas encore être quittée. */
+    private final Set<UUID> pendingPageCounts = ConcurrentHashMap.newKeySet();
 
     private volatile int switcherSlot;
     private Material switcherMaterial;
@@ -450,7 +452,12 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (!isCurrentLoad(player, token)) return;
         UUID uuid = player.getUniqueId();
         int maxPossible = config.getMaxPossiblePages();
-        queueDb(uuid, () -> plugin.getDatabaseManager().load(uuid, maxPossible))
+        queueDb(uuid, () -> {
+            // Pages obtenues reprises dans la même opération que la lecture : rien ne peut les oublier entre-temps
+            DatabaseManager db = plugin.getDatabaseManager();
+            PlayerInventoryData pages = db.load(uuid, maxPossible);
+            return new Loaded(pages, db.takeExtraPages(uuid));
+        })
             .whenCompleteAsync((loaded, error) -> {
                 if (!isCurrentLoad(player, token)) {
                     // Chargement d'une session abandonnée : ce qu'il a lu n'a pas à rester en mémoire
@@ -460,7 +467,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 if (error == null) {
                     loadTokens.remove(uuid, token);
                     try {
-                        applyLoadedData(player, loaded, livePage);
+                        applyLoadedData(player, loaded.pages(), loaded.extraPages(), livePage);
                     } catch (RuntimeException e) {
                         // État incertain : rien n'est gardé en cache (donc rien n'est sauvegardé) et le joueur
                         // est déconnecté ; la base et l'inventaire enregistré par Minecraft restent intacts
@@ -491,10 +498,15 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         });
     }
 
-    private void applyLoadedData(Player player, PlayerInventoryData loaded, Integer livePage) {
+    /** Lecture d'un chargement : pages enregistrées (null s'il n'en a aucune) et pages obtenues. */
+    private record Loaded(PlayerInventoryData pages, int extraPages) {
+    }
+
+    private void applyLoadedData(Player player, PlayerInventoryData loaded, int extraPages, Integer livePage) {
         UUID uuid = player.getUniqueId();
-        int maxPages = getMaxPagesForPlayer(player);
+        int maxPages = pagesFor(extraPages);
         PlayerInventoryData data = loaded != null ? loaded : new PlayerInventoryData(uuid, maxPages);
+        data.setExtraPages(extraPages);
         // La page que représente l'inventaire porté : celle du sélecteur, sinon celle de la base. Sa ligne en base,
         // même illisible, n'en est qu'une copie : l'inventaire vivant la remplace.
         int worn = data.getCurrentPage();
@@ -576,7 +588,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     /**
-     * La page portée n'est plus accessible (permission retirée) : elle reste enregistrée sous son numéro, cachée, et
+     * La page portée n'est plus accessible (pages retirées) : elle reste enregistrée sous son numéro, cachée, et
      * le joueur porte la dernière page accessible. L'inventaire porté doit avoir été capturé juste avant.
      */
     private List<ItemStack> leaveHiddenPage(Player player, PlayerInventoryData data) {
@@ -654,6 +666,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         lastFullNotice.remove(uuid);
         reservations.remove(uuid);
         pickupBackoff.remove(uuid);
+        pendingPageCounts.remove(uuid);
         if (data == null) {
             // Chargement échoué ou pas encore fini : surtout ne rien écrire par-dessus la base
             forgetIfInactive(uuid);
@@ -2057,49 +2070,119 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     // =========================================================================
-    //  PERMISSIONS
+    //  PAGES OBTENUES
     // =========================================================================
 
-    /**
-     * Nombre de pages autorisé : {@code shinventorypages.pages.*} donne le plafond, sinon le plus grand
-     * {@code shinventorypages.pages.<n>} jusqu'au plafond ; default_pages est un minimum. Une dizaine de
-     * hasPermission, sans parcourir toutes les permissions effectives.
-     */
-    public int getMaxPagesForPlayer(Player player) {
-        int maxPossible = Math.max(1, config.getMaxPossiblePages());
-        int minimum = Math.max(1, Math.min(config.getDefaultPages(), maxPossible));
-        if (player == null) return minimum;
-        if (player.hasPermission(PAGE_PERMISSION + "*")) return maxPossible;
-        for (int pages = maxPossible; pages > minimum; pages--) {
-            if (player.hasPermission(PAGE_PERMISSION + pages)) return pages;
-        }
-        return minimum;
+    /** Changement des pages obtenues d'un joueur : valeurs en base et nombre de pages qui en découle, avant et après. */
+    public record PagesChange(int extraBefore, int extraAfter, int pagesBefore, int pagesAfter) {
+    }
+
+    /** Pages accessibles avec {@code extraPages} pages obtenues : pages de base plus pages obtenues, plafonnées. */
+    public int pagesFor(int extraPages) {
+        int maxPossible = config.getMaxPossiblePages();
+        int base = Math.min(config.getDefaultPages(), maxPossible);
+        return (int) Math.max(1, Math.min((long) base + Math.max(0, extraPages), maxPossible));
+    }
+
+    /** Pages obtenues au plus : au-delà, inventory.max_possible_pages est atteint. */
+    public int maxExtraPages() {
+        int maxPossible = config.getMaxPossiblePages();
+        return Math.max(0, maxPossible - Math.min(config.getDefaultPages(), maxPossible));
     }
 
     /**
-     * Relit le nombre de pages autorisé d'un joueur chargé (tâche périodique), jamais pendant que ses pages sont
-     * figées. Si la page portée disparaît, elle reste enregistrée sous son numéro, cachée, et le joueur porte la
-     * dernière page accessible ; tout est écrit immédiatement.
+     * Change les pages obtenues d'un joueur, connecté ou non, dans l'ordre de ses autres opérations en base. Si ses
+     * pages sont chargées ici, son nombre de pages suit dès l'écriture validée (sélecteur, menu, message). Le futur
+     * se termine sur le thread principal.
+     *
+     * @param change reçoit les pages obtenues en base et rend les nouvelles
+     */
+    public CompletableFuture<PagesChange> changeExtraPages(UUID uuid, IntUnaryOperator change) {
+        CompletableFuture<PagesChange> result = new CompletableFuture<>();
+        queueDb(uuid, () -> plugin.getDatabaseManager().changeExtraPages(uuid, change))
+            .whenComplete((written, error) -> runOnMainThread(() -> {
+                if (error != null) {
+                    result.completeExceptionally(error);
+                    return;
+                }
+                applyExtraPages(uuid, written.after());
+                result.complete(new PagesChange(written.before(), written.after(), pagesFor(written.before()), pagesFor(written.after())));
+            }));
+        return result;
+    }
+
+    /** Pages obtenues d'un joueur : celles en mémoire s'il est chargé ici, sinon celles de la base. */
+    public CompletableFuture<Integer> readExtraPages(UUID uuid) {
+        PlayerInventoryData data = cache.get(uuid);
+        if (data != null) return CompletableFuture.completedFuture(data.getExtraPages());
+        CompletableFuture<Integer> result = new CompletableFuture<>();
+        queueDb(uuid, () -> plugin.getDatabaseManager().readExtraPages(uuid))
+            .whenComplete((extra, error) -> runOnMainThread(() -> {
+                if (error != null) result.completeExceptionally(error);
+                else result.complete(extra);
+            }));
+        return result;
+    }
+
+    /** Pages obtenues validées en base : appliquées au joueur s'il est chargé ici (sinon lues à son chargement). */
+    private void applyExtraPages(UUID uuid, int extraPages) {
+        PlayerInventoryData data = cache.get(uuid);
+        Player player = Bukkit.getPlayer(uuid);
+        if (data == null || player == null) return;
+        data.setExtraPages(extraPages);
+        refreshMaxPages(player);
+    }
+
+    /**
+     * Met le nombre de pages accessibles d'un joueur chargé à jour d'après ses pages obtenues et la configuration.
+     * Une page portée qui n'est plus accessible reste enregistrée sous son numéro, cachée, et le joueur porte la
+     * dernière page accessible ; tant qu'il ne peut pas la quitter (mort, monde interdit, blocage, changement de page
+     * en cours), le changement attend et est repris chaque seconde.
      */
     public void refreshMaxPages(Player player) {
-        PlayerInventoryData data = cache.get(player.getUniqueId());
-        if (data == null || switching.contains(player.getUniqueId()) || player.isDead() || !pagesOpen(player)) return;
-        int newMax = getMaxPagesForPlayer(player);
-        if (newMax == data.getMaxPages()) return;
-        captureLive(player, data);
+        UUID uuid = player.getUniqueId();
+        PlayerInventoryData data = cache.get(uuid);
+        int oldMax = data != null ? data.getMaxPages() : 0;
+        int newMax = data != null ? pagesFor(data.getExtraPages()) : 0;
+        if (newMax == oldMax) {
+            pendingPageCounts.remove(uuid);
+            return;
+        }
+        boolean leavesWorn = data.getCurrentPage() > newMax;
+        if (switching.contains(uuid) || player.isDead() || (leavesWorn && !pagesOpen(player))) {
+            pendingPageCounts.add(uuid);
+            return;
+        }
+        pendingPageCounts.remove(uuid);
+        if (leavesWorn) captureLive(player, data);
         data.setMaxPages(newMax);
-        boolean hidden = data.isCurrentPageHidden();
-        List<ItemStack> leftovers = hidden ? leaveHiddenPage(player, data) : new ArrayList<>();
+        List<ItemStack> leftovers = leavesWorn ? leaveHiddenPage(player, data) : new ArrayList<>();
         updateSwitcherItem(player);
         storeOrDrop(player, leftovers, "objets déplacés au changement du nombre de pages");
-        if (hidden) alignedSave(player, data);
-        else scheduleDeferredSave(player.getUniqueId());
-        MessageUtil.sendMessage(player, config.getMessage("max_pages_updated", "%max_pages%", String.valueOf(newMax)));
+        if (leavesWorn) alignedSave(player, data);
+        if (newMax > oldMax) {
+            int amount = newMax - oldMax;
+            MessageUtil.sendMessage(player, config.getMessage(amount == 1 ? "pages_obtained" : "pages_obtained_many",
+                "%amount%", String.valueOf(amount), "%max_pages%", String.valueOf(newMax)));
+        } else {
+            MessageUtil.sendMessage(player, config.getMessage("max_pages_updated", "%max_pages%", String.valueOf(newMax)));
+        }
+        if (plugin.getPagesMenu() != null) plugin.getPagesMenu().refresh(player);
     }
 
-    /** Tâche périodique (inventory.permission_check_interval) : nombre de pages autorisé de chaque joueur. */
+    /** Nombre de pages de tous les joueurs chargés (configuration rechargée). */
     public void refreshAllMaxPages() {
         for (Player player : Bukkit.getOnlinePlayers()) refreshMaxPages(player);
+    }
+
+    /** Tâche de chaque seconde : changements de nombre de pages en attente (page portée à quitter plus tard). */
+    public void refreshPendingPageCounts() {
+        if (pendingPageCounts.isEmpty()) return;
+        for (UUID uuid : new ArrayList<>(pendingPageCounts)) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player == null) pendingPageCounts.remove(uuid);
+            else refreshMaxPages(player);
+        }
     }
 
     /** Tâche périodique (inventory.capture_interval) : capture de l'inventaire porté de chaque joueur chargé. */

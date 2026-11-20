@@ -46,7 +46,7 @@ public final class SHInventoryPages extends JavaPlugin {
     private InventoryManager inventoryManager;
     private ExecutorService databaseExecutor;
     private BukkitTask autoSaveTask;
-    private BukkitTask permissionTask;
+    private BukkitTask pageCountTask;
     private BukkitTask captureTask;
     private BukkitTask historyTask;
     private BukkitTask historyPurgeTask;
@@ -268,10 +268,8 @@ public final class SHInventoryPages extends JavaPlugin {
         } else {
             getLogger().info("Periodic auto-saving is disabled (interval <= 0).");
         }
-        long permissions = configManager.getPermissionCheckInterval() * 20L;
-        if (permissions > 0) {
-            permissionTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::refreshAllMaxPages, permissions, permissions);
-        }
+        // Changements de nombre de pages qui attendent que le joueur puisse quitter sa page portée
+        pageCountTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::refreshPendingPageCounts, 20L, 20L);
         long capture = configManager.getCaptureInterval() * 20L;
         if (capture > 0) {
             captureTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::captureAllLive, capture, capture);
@@ -288,12 +286,12 @@ public final class SHInventoryPages extends JavaPlugin {
 
     private void cancelTasks() {
         if (autoSaveTask != null) autoSaveTask.cancel();
-        if (permissionTask != null) permissionTask.cancel();
+        if (pageCountTask != null) pageCountTask.cancel();
         if (captureTask != null) captureTask.cancel();
         if (historyTask != null) historyTask.cancel();
         if (historyPurgeTask != null) historyPurgeTask.cancel();
         autoSaveTask = null;
-        permissionTask = null;
+        pageCountTask = null;
         captureTask = null;
         historyTask = null;
         historyPurgeTask = null;
@@ -316,6 +314,8 @@ public final class SHInventoryPages extends JavaPlugin {
         } else {
             inventoryManager.updateAllOnlineSwitcherItems();
         }
+        // Pages de base et plafond relus : le nombre de pages de chacun suit
+        inventoryManager.refreshAllMaxPages();
         startTasks();
         syncPlaceholders();
     }

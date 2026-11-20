@@ -1,8 +1,8 @@
 #----------------------------------------------------#
 #            SHInventoryPages - Configuration        #
 #----------------------------------------------------#
-# Pages d'inventaire supplémentaires par joueur, nombre selon la permission shinventorypages.pages.<n>, rangées en
-# base de données ; débordement des objets donnés à un joueur à inventaire plein vers ses autres pages ; ramassage
+# Pages d'inventaire supplémentaires par joueur (pages de base, plus les pages obtenues par
+# /shinventorypages pages add), rangées en base de données ; débordement des objets donnés à un joueur à inventaire plein vers ses autres pages ; ramassage
 # vers les autres pages quand l'inventaire porté est plein ; historique de toutes les pages pour le staff ; menu des
 # pages du joueur (page portée en un clic, icône, nom et réserve de chaque page).
 #
@@ -20,14 +20,18 @@
 #   /shinventorypages saveall                     Écrit les pages de tous les joueurs (shinventorypages.admin.saveall)
 #   /shinventorypages info <joueur>               Pages d'un joueur connecté (shinventorypages.admin.info)
 #   /shinventorypages recover <fichier> [force]   Réimporte un fichier de unsaved/ (shinventorypages.admin.recover)
+#   /shinventorypages pages add <joueur> [n]      Donne n pages en plus (1 sans n) ; effet immédiat, joueur
+#                                                 connecté ou non (shinventorypages.admin.pages)
+#   /shinventorypages pages remove <joueur> [n]   Retire n pages obtenues (1 sans n)
+#   /shinventorypages pages set <joueur> <n>      Met le joueur à n pages au total
+#   /shinventorypages pages show <joueur>         Nombre de pages du joueur et pages obtenues
 #   /shinventorypages history <joueur>            Copies de toutes les pages du joueur (shinventorypages.history) ;
 #                                                 avec shinventorypages.history.restore : copie d'un objet,
 #                                                 restauration d'une page
 # Permissions : shinventorypages.admin (toutes les sous-commandes d'administration), shinventorypages.admin.reload,
-#               .saveall, .info et .recover (une chacune), shinventorypages.history,
-#               shinventorypages.history.restore, shinventorypages.pages.<n> (nombre de pages, ex.
-#               shinventorypages.pages.5) et shinventorypages.pages.* (plafond), shinventorypages.menu et
-#               shinventorypages.menu.customize (ouvertes à tous tant qu'elles ne sont pas refusées).
+#               .saveall, .info, .recover et .pages (une chacune), shinventorypages.history,
+#               shinventorypages.history.restore, shinventorypages.menu et shinventorypages.menu.customize
+#               (ouvertes à tous tant qu'elles ne sont pas refusées). Le nombre de pages ne dépend d'aucune permission.
 #
 # Les messages sont dans messages.yml. Tout est rechargeable par /shinventorypages reload, sauf les sections database et reseau
 # (redémarrage). Un fichier invalide annule le rechargement. Couleurs : codes & et &#RRGGBB. Sons : nom (UI_BUTTON_CLICK) ou clé (minecraft:ui.button.click) ;
@@ -65,6 +69,8 @@ database:
 #   - Chaque chargement prend une version de session dans la table shinventorypages_sync ; une écriture d'un serveur
 #     que l'autre a dépassé est refusée et gardée à part dans unsaved/ (fichier .superseded), au lieu d'écraser les pages.
 #   - Les copies de secours d'une écriture échouée vont en base (table shinventorypages_unsaved) avant le disque.
+#   - Pages obtenues données (/shinventorypages pages) sur un autre serveur que celui du joueur : appliquées à sa
+#     prochaine arrivée.
 reseau:
   actif: true
   # Durée maximale, en secondes, pendant laquelle on attend la confirmation du serveur de départ avant de charger
@@ -77,14 +83,13 @@ reseau:
 inventory:
   # Emplacement du sélecteur de pages (0-8 : barre d'action, 9-35 : inventaire). Jamais utilisé pour un objet.
   switcher_slot: 17
-  # Plafond absolu de pages, quelles que soient les permissions
+  # Plafond de pages d'un joueur, pages obtenues comprises
   max_possible_pages: 10
-  # Pages des joueurs sans permission shinventorypages.pages.<nombre>
+  # Pages de base de chaque joueur ; les pages obtenues (/shinventorypages pages add) s'y ajoutent, dans n'importe
+  # quel ordre
   default_pages: 1
   # Délai minimal entre deux changements de page d'un joueur (ticks, 20 = 1 s) : anti double-clic
   switch_cooldown_ticks: 4
-  # Relecture des permissions de pages des joueurs connectés (secondes, 0 = jamais)
-  permission_check_interval: 5
   # Capture de l'inventaire porté de chaque joueur (secondes, 0 = jamais) : copie fraîche de la page courante en
   # mémoire et sélecteur remis s'il a disparu (/clear). Une capture identique n'écrit rien en base.
   capture_interval: 5

@@ -2,9 +2,11 @@ package org.Cry_Legende.sHInventoryPages.commands;
 
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.config.ConfigManager;
+import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.Cry_Legende.sHInventoryPages.inventory.PlayerInventoryData;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -20,12 +22,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.IntUnaryOperator;
 import java.util.logging.Level;
 
 /**
- * /shinventorypages reload | saveall | info &lt;joueur&gt; | recover &lt;fichier&gt; [force] | history &lt;joueur&gt;.
- * Chaque sous-commande d'administration a sa permission shinventorypages.admin.&lt;nom&gt; ; l'historique a la sienne,
- * shinventorypages.history.
+ * /shinventorypages reload | saveall | info &lt;joueur&gt; | recover &lt;fichier&gt; [force] | history &lt;joueur&gt; |
+ * pages &lt;add|remove|set|show&gt; &lt;joueur&gt; [nombre]. Chaque sous-commande d'administration a sa permission
+ * shinventorypages.admin.&lt;nom&gt; ; l'historique a la sienne, shinventorypages.history.
  */
 public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
 
@@ -35,8 +38,10 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         "saveall", "shinventorypages.admin.saveall",
         "info", "shinventorypages.admin.info",
         "recover", "shinventorypages.admin.recover",
+        "pages", "shinventorypages.admin.pages",
         "history", "shinventorypages.history");
-    private static final List<String> SUBCOMMANDS = List.of("reload", "saveall", "info", "recover", "history");
+    private static final List<String> SUBCOMMANDS = List.of("reload", "saveall", "info", "recover", "pages", "history");
+    private static final List<String> PAGE_ACTIONS = List.of("add", "remove", "set", "show");
 
     private final SHInventoryPages plugin;
     private final ConfigManager config;
@@ -98,6 +103,7 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
                     }));
             }
             case "info" -> info(sender, allowed, args);
+            case "pages" -> pages(sender, args);
             case "recover" -> {
                 if (args.length < 2) {
                     usage(sender, allowed);
@@ -129,6 +135,82 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         }
         String name = target.getName() != null ? target.getName() : args[1];
         plugin.getHistoryMenus().openList(staff, target.getUniqueId(), name, 0);
+    }
+
+    /**
+     * /shinventorypages pages &lt;add|remove|set|show&gt; &lt;joueur&gt; [nombre] : pages obtenues par un joueur en plus des
+     * pages de base, connecté ou non (déjà venu sur ce serveur). add et remove valent 1 page sans nombre ; set donne
+     * le nombre total de pages. Un joueur connecté voit son nouveau nombre de pages dès l'écriture en base.
+     */
+    private void pages(CommandSender sender, String[] args) {
+        String action = args.length > 1 ? args[1].toLowerCase(Locale.ROOT) : "";
+        boolean needsAmount = action.equals("set");
+        if (!PAGE_ACTIONS.contains(action) || args.length < 3 || (needsAmount && args.length < 4)) {
+            MessageUtil.sendMessage(sender, config.getMessage("extra_pages_usage"));
+            return;
+        }
+        Player online = Bukkit.getPlayerExact(args[2]);
+        // Jamais de recherche chez Mojang depuis le thread principal : seuls les joueurs déjà venus sont connus
+        OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[2]);
+        if (target == null) {
+            MessageUtil.sendMessage(sender, config.getMessage("extra_pages_unknown_player", "%player%", args[2]));
+            return;
+        }
+        String name = target.getName() != null ? target.getName() : args[2];
+        InventoryManager manager = plugin.getInventoryManager();
+        if (action.equals("show")) {
+            manager.readExtraPages(target.getUniqueId()).whenComplete((extra, error) -> {
+                if (error != null) {
+                    plugin.getLogger().log(Level.SEVERE, "Lecture des pages obtenues de " + name + " échouée", error);
+                    MessageUtil.sendMessage(sender, config.getMessage("extra_pages_failed", "%player%", name));
+                    return;
+                }
+                MessageUtil.sendMessage(sender, config.getMessage("extra_pages_show", "%player%", name,
+                    "%total%", String.valueOf(manager.pagesFor(extra)), "%extra%", String.valueOf(extra),
+                    "%max%", String.valueOf(config.getMaxPossiblePages())));
+            });
+            return;
+        }
+        int amount = 1;
+        if (args.length > 3) {
+            try {
+                amount = Integer.parseInt(args[3]);
+            } catch (NumberFormatException e) {
+                amount = -1;
+            }
+            if (amount < 0 || amount > config.getMaxPossiblePages()) {
+                MessageUtil.sendMessage(sender, config.getMessage("extra_pages_invalid_amount", "%amount%", args[3]));
+                return;
+            }
+        }
+        // Valeurs prises maintenant : le calcul se fait ensuite sur le fil de la base, sur la valeur en base
+        int maxExtra = manager.maxExtraPages();
+        int base = manager.pagesFor(0);
+        int count = amount;
+        IntUnaryOperator change = switch (action) {
+            // Un ajout ne retire jamais rien, même au-dessus d'un plafond abaissé depuis
+            case "add" -> extra -> Math.max(extra, Math.min(extra + count, maxExtra));
+            case "remove" -> extra -> Math.max(0, Math.min(extra, maxExtra) - count);
+            default -> extra -> Math.max(0, Math.min(count - base, maxExtra));
+        };
+        manager.changeExtraPages(target.getUniqueId(), change).whenComplete((done, error) -> {
+            if (error != null) {
+                plugin.getLogger().log(Level.SEVERE, "Changement des pages obtenues de " + name + " (" + action + " " + count + ") échoué", error);
+                MessageUtil.sendMessage(sender, config.getMessage("extra_pages_failed", "%player%", name));
+                return;
+            }
+            String total = String.valueOf(done.pagesAfter());
+            if (done.pagesAfter() == done.pagesBefore()) {
+                MessageUtil.sendMessage(sender, config.getMessage("extra_pages_unchanged", "%player%", name, "%total%", total,
+                    "%min%", String.valueOf(base), "%max%", String.valueOf(config.getMaxPossiblePages())));
+                return;
+            }
+            plugin.getLogger().info("Pages de " + name + " : " + done.pagesBefore() + " -> " + done.pagesAfter()
+                + " (" + action + " " + count + " par " + sender.getName() + ")");
+            int difference = Math.abs(done.pagesAfter() - done.pagesBefore());
+            String key = done.pagesAfter() > done.pagesBefore() ? "extra_pages_added" : "extra_pages_removed";
+            MessageUtil.sendMessage(sender, config.getMessage(key, "%player%", name, "%amount%", String.valueOf(difference), "%total%", total));
+        });
     }
 
     private void info(CommandSender sender, List<String> allowed, String[] args) {
@@ -176,6 +258,11 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         if (!allowed.contains(sub)) return List.of();
         if (args.length == 2 && (sub.equals("history") || sub.equals("info"))) {
             return null; // noms des joueurs connectés
+        }
+        if (sub.equals("pages")) {
+            if (args.length == 2) return PAGE_ACTIONS.stream().filter(a -> a.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+            if (args.length == 3) return null;
+            return List.of();
         }
         if (args.length == 2 && sub.equals("recover")) {
             String[] files = new java.io.File(plugin.getDataFolder(), "unsaved").list((dir, name) -> name.endsWith(".yml"));

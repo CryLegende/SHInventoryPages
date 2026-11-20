@@ -27,9 +27,20 @@ save_all_failed: "&7&l« &c&lSH &8&l» &7Certaines pages n'ont pas pu être sauv
 info_header: "&7&l« &e&lSH &8&l» &7Pages de &e%player% &7: page portée &e%current_page%&7/&e%max_pages%"
 # %page%, %slots% (emplacements occupés), %items% (objets)
 info_page_line: "&8 - &7Page &e%page% &8: &e%slots%&7/36 emplacements, &e%items% &7objets"
-info_hidden_page_line: "&8 - &7Page &c%page% &8(&ccachée, permission&8) : &e%slots%&7/36 emplacements, &e%items% &7objets"
+info_hidden_page_line: "&8 - &7Page &c%page% &8(&ccachée&8) : &e%slots%&7/36 emplacements, &e%items% &7objets"
 # Page dont la ligne en base est illisible : verrouillée, jamais réécrite (voir la console)
 info_locked_page_line: "&8 - &7Page &4%page% &8(&4illisible, verrouillée&8)"
+
+# /shinventorypages pages (%player%, %total% = nombre de pages après le changement, %amount% = pages ajoutées ou
+# retirées, %extra% = pages obtenues en plus des pages de base, %min% et %max% = pages de base et plafond)
+extra_pages_usage: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shinventorypages pages &7<&eadd&7|&eremove&7|&eset&7|&eshow&7> <&ejoueur&7> [&enombre&7]"
+extra_pages_unknown_player: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est jamais venu sur ce serveur."
+extra_pages_invalid_amount: "&7&l« &c&lSH &8&l» &7Nombre de pages invalide : &c%amount%&7."
+extra_pages_added: "&7&l« &a&lSH &8&l» &a%player% &7a reçu &a%amount% &7page(s) : &a%total% &7page(s) au total."
+extra_pages_removed: "&7&l« &6&lSH &8&l» &6%player% &7perd &6%amount% &7page(s) : &6%total% &7page(s) au total."
+extra_pages_unchanged: "&7&l« &e&lSH &8&l» &e%player% &7a toujours &e%total% &7page(s) (de &e%min% &7à &e%max%&7) : rien n'a changé."
+extra_pages_show: "&7&l« &e&lSH &8&l» &e%player% &7a &e%total% &7page(s), dont &e%extra% &7obtenue(s) (plafond &e%max%&7)."
+extra_pages_failed: "&7&l« &c&lSH &8&l» &7Pages de &c%player% &7non modifiées. &cVérifiez la console&7."
 
 # Inventaire
 cant_switch_here: "&7&l« &c&lSH &8&l» &7Vous ne pouvez pas changer de page d'inventaire dans cette zone."
@@ -40,7 +51,11 @@ item_sent_to_next_page: "&7&l« &e&lSH &8&l» &7Inventaire plein : &e%amount% &7
 # Ramassage vers les pages, en barre d'action (%amount% objets rangés à partir de la page %page%)
 item_picked_up_to_page: "&7Inventaire plein : &e%amount% &7objet(s) rangé(s) en page &e%page%"
 all_pages_full: "&7&l« &c&lSH &8&l» &7Toutes vos pages d'inventaire sont &cpleines &7: des objets sont restés au sol."
-max_pages_updated: "&7&l« &a&lSH &8&l» &7Votre nombre maximum de pages a été mis à jour à &a%max_pages%&7."
+# Pages obtenues (%amount% = pages en plus, %max_pages% = total)
+pages_obtained: "&7&l« &a&lSH &8&l» &7Nouvelle page d'inventaire débloquée : &a%max_pages% &7pages au total."
+pages_obtained_many: "&7&l« &a&lSH &8&l» &a%amount% &7nouvelles pages d'inventaire débloquées : &a%max_pages% &7pages au total."
+# Pages retirées
+max_pages_updated: "&7&l« &6&lSH &8&l» &7Vous avez maintenant &6%max_pages% &7page(s) d'inventaire."
 # Déconnexion quand les pages n'ont pas pu être lues (la base est protégée de tout écrasement)
 load_failed_kick: "&cVos pages d'inventaire n'ont pas pu être chargées.\n&7Reconnectez-vous dans un instant."
 # Valeur des placeholders tant que les pages ne sont pas chargées

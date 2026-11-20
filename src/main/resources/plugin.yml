@@ -15,7 +15,7 @@ libraries:
 commands:
   shinventorypages:
     description: Main command for SHInventoryPages.
-    usage: /shinventorypages <reload|saveall|info <joueur>|recover <fichier> [force]|history <joueur>>
+    usage: /shinventorypages <reload|saveall|info <joueur>|recover <fichier> [force]|pages <add|remove|set|show> <joueur> [nombre]|history <joueur>>
     aliases: [ship]
   pages:
     description: Opens the inventory pages menu, or wears a page directly.
@@ -29,7 +29,6 @@ permissions:
       shinventorypages.admin: true
       shinventorypages.history: true
       shinventorypages.history.restore: true
-      shinventorypages.pages.*: true
       shinventorypages.menu: true
       shinventorypages.menu.customize: true
   shinventorypages.admin:
@@ -40,6 +39,7 @@ permissions:
       shinventorypages.admin.saveall: true
       shinventorypages.admin.info: true
       shinventorypages.admin.recover: true
+      shinventorypages.admin.pages: true
   shinventorypages.admin.reload:
     description: Reloads config.yml and messages.yml (/shinventorypages reload).
     default: false
@@ -51,6 +51,9 @@ permissions:
     default: false
   shinventorypages.admin.recover:
     description: Re-imports a file of unsaved/ (/shinventorypages recover <file>).
+    default: false
+  shinventorypages.admin.pages:
+    description: Gives, removes or sets the pages a player obtained (/shinventorypages pages).
     default: false
   shinventorypages.history:
     description: Opens the page history of a player (/shinventorypages history <player>).
@@ -66,8 +69,3 @@ permissions:
   shinventorypages.menu.customize:
     description: Picks an icon and a name for each page and reserves pages, from the pages menu.
     default: true
-  shinventorypages.pages.*:
-    description: Wildcard for page amount permissions (e.g., shinventorypages.pages.5).
-    default: false # Ne pas donner par défaut
-  # shinventorypages.pages.<n> (pages.2 à pages.<max_possible_pages>) est géré dynamiquement, non déclaré : il donne
-  # n pages au joueur (exemple : shinventorypages.pages.5).

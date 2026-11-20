@@ -29,6 +29,9 @@ import java.util.logging.Level;
  * va dans {@code player_equipment.currentPage} ; les anciennes colonnes d'équipement de cette table ne sont plus
  * lues ni écrites.</p>
  *
+ * <p>Les pages obtenues par un joueur en plus des pages de base sont une ligne de {@code shinventorypages_extra_pages}
+ * (uuid, extra_pages), lue avec ses pages et changée par /shinventorypages pages.</p>
+ *
  * <p>Mode réseau (plusieurs serveurs sur la même base) : chaque chargement prend une version de session
  * ({@code shinventorypages_sync.version}, augmentée dans la même transaction que la lecture des pages) et chaque
  * écriture vérifie, sous verrou de ligne, que cette version est toujours la dernière. Une écriture d'un serveur
@@ -48,6 +51,8 @@ public abstract class SqlDatabase implements DatabaseManager {
     private final Map<UUID, NetworkLoad> networkLoads = new ConcurrentHashMap<>();
     /** Réglages des pages lus par le dernier chargement de chaque joueur, repris une seule fois par le gestionnaire. */
     private final Map<UUID, Map<Integer, PageSettingsRow>> loadedSettings = new ConcurrentHashMap<>();
+    /** Pages obtenues lues par le dernier chargement de chaque joueur, reprises une seule fois par le gestionnaire. */
+    private final Map<UUID, Integer> loadedExtraPages = new ConcurrentHashMap<>();
     /** La table des réglages de pages existe : sinon ils ne sont ni lus ni écrits. */
     private volatile boolean settingsTable;
     /** Mode réseau (voir {@link #enableNetwork}) : base partagée par plusieurs serveurs. */
@@ -81,6 +86,12 @@ public abstract class SqlDatabase implements DatabaseManager {
     /** Insère ou remplace les réglages d'une page : paramètres uuid, page_number, icon, name, reserved. */
     protected abstract String upsertSettingsSql();
 
+    /** Insère ou remplace les pages obtenues d'un joueur : paramètres uuid, extra_pages, updated. */
+    protected abstract String upsertExtraPagesSql();
+
+    /** Fin d'une lecture qui verrouille la ligne jusqu'à la fin de la transaction (" FOR UPDATE"), ou "". */
+    protected abstract String lockRowSuffix();
+
     /** Création de l'index (uuid, reason, id) de shinventorypages_history, ou null s'il est créé avec la table. */
     protected String createHistoryIndexSql() {
         return null;
@@ -90,8 +101,11 @@ public abstract class SqlDatabase implements DatabaseManager {
     public PlayerInventoryData load(UUID uuid, int maxPossiblePages) throws Exception {
         Map<Integer, String> rows = new HashMap<>();
         Integer[] currentPage = {null};
+        int[] extraPages = {0};
         NetworkLoad[] claimed = {null};
         SqlWork<Void> reads = connection -> {
+            // Lue avec les pages : un chargement sans elle afficherait un mauvais nombre de pages, il échoue plutôt
+            extraPages[0] = readExtraPages(connection, uuid, "");
             try (PreparedStatement ps = connection.prepareStatement(
                 "SELECT page_number, inventory_data FROM player_inventory_pages WHERE uuid = ?")) {
                 ps.setString(1, uuid.toString());
@@ -127,6 +141,7 @@ public abstract class SqlDatabase implements DatabaseManager {
             epochs.put(uuid, claimed[0].epoch());
             networkLoads.put(uuid, claimed[0]);
         }
+        loadedExtraPages.put(uuid, extraPages[0]);
         // Hors de la transaction des pages : des réglages illisibles ne font jamais échouer leur chargement
         loadedSettings.put(uuid, readSettings(uuid));
 
@@ -222,6 +237,48 @@ public abstract class SqlDatabase implements DatabaseManager {
         epochs.remove(uuid);
         networkLoads.remove(uuid);
         loadedSettings.remove(uuid);
+        loadedExtraPages.remove(uuid);
+    }
+
+    // ------------------------------------------------------------------ pages obtenues
+
+    private int readExtraPages(Connection connection, UUID uuid, String suffix) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+            "SELECT extra_pages FROM shinventorypages_extra_pages WHERE uuid = ?" + suffix)) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Math.max(0, rs.getInt(1)) : 0;
+            }
+        }
+    }
+
+    @Override
+    public int takeExtraPages(UUID uuid) {
+        Integer extra = loadedExtraPages.remove(uuid);
+        return extra != null ? extra : 0;
+    }
+
+    @Override
+    public int readExtraPages(UUID uuid) throws Exception {
+        return withConnection(connection -> readExtraPages(connection, uuid, ""));
+    }
+
+    @Override
+    public ExtraPagesChange changeExtraPages(UUID uuid, java.util.function.IntUnaryOperator change) throws Exception {
+        return withConnection(connection -> inTransaction(connection, () -> {
+            // Ligne verrouillée de la lecture à la validation : deux changements simultanés s'additionnent
+            int before = readExtraPages(connection, uuid, lockRowSuffix());
+            int after = Math.max(0, change.applyAsInt(before));
+            if (after != before) {
+                try (PreparedStatement ps = connection.prepareStatement(upsertExtraPagesSql())) {
+                    ps.setString(1, uuid.toString());
+                    ps.setInt(2, after);
+                    ps.setLong(3, System.currentTimeMillis());
+                    ps.executeUpdate();
+                }
+            }
+            return new ExtraPagesChange(before, after);
+        }));
     }
 
     // ------------------------------------------------------------------ réglages des pages

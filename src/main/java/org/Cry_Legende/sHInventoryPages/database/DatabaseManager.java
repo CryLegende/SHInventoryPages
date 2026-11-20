@@ -34,6 +34,22 @@ public interface DatabaseManager {
     /** Oublie ce que la base contient pour ce joueur (après sa dernière sauvegarde de session). */
     void forget(UUID uuid);
 
+    // ------------------------------------------------------------------ pages obtenues
+
+    /** Pages obtenues lues par le dernier chargement du joueur (reprises une seule fois), 0 s'il n'en a aucune. */
+    int takeExtraPages(UUID uuid);
+
+    /** Pages obtenues d'un joueur, chargé ou non, 0 s'il n'en a aucune. */
+    int readExtraPages(UUID uuid) throws Exception;
+
+    /**
+     * Change les pages obtenues d'un joueur dans une transaction : {@code change} reçoit la valeur en base et rend
+     * la nouvelle (jamais négative). Rien n'est écrit si elle ne change pas.
+     *
+     * @return la valeur avant et après
+     */
+    ExtraPagesChange changeExtraPages(UUID uuid, java.util.function.IntUnaryOperator change) throws Exception;
+
     // ------------------------------------------------------------------ mode réseau (base partagée par plusieurs serveurs)
 
     /**
