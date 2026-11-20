@@ -99,7 +99,6 @@ public final class SHInventoryPages extends JavaPlugin {
         startTasks();
 
         syncPlaceholders();
-        getLogger().info("SHInventoryPages v" + getPluginMeta().getVersion() + " enabled successfully!");
     }
 
     /**
@@ -208,7 +207,6 @@ public final class SHInventoryPages extends JavaPlugin {
 
     private boolean setupDatabase() {
         String type = configManager.getDatabaseType().toLowerCase();
-        getLogger().info("Initializing database type: " + type);
         try {
             if (type.equals("mysql") || type.equals("mariadb")) {
                 this.databaseManager = new MySQLManager(this);

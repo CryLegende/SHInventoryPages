@@ -53,7 +53,6 @@ public class MySQLManager extends SqlDatabase {
             config.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
             config.addDataSourceProperty("rewriteBatchedStatements", "true");
             this.dataSource = new HikariDataSource(config);
-            plugin.getLogger().info("MySQL/MariaDB connection pool established (" + scheme + " driver).");
             return true;
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Could not create MySQL/MariaDB connection pool!", e);
