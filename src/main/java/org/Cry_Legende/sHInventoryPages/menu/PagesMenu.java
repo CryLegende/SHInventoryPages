@@ -118,7 +118,7 @@ public final class PagesMenu implements Listener {
             return;
         }
         openList(player);
-        play(player, "open", "ui.toast.in");
+        play(player, "open", "");
     }
 
     private void openList(Player player) {
@@ -388,12 +388,12 @@ public final class PagesMenu implements Listener {
         Integer page = menu.pageSlots.get(slot);
         if (page == null) return;
         if (!data.isAccessible(page)) {
-            play(player, "deny", "entity.zombie.break_wooden_door");
+            play(player, "deny", "ENTITY_VILLAGER_NO;0.6;1.0");
             return;
         }
         if (rightClick && canCustomize(player)) {
             later(player, online -> openSettings(online, page));
-            play(player, "navigate", "entity.bat.takeoff");
+            play(player, "navigate", "ITEM_BOOK_PAGE_TURN;0.8;1.0");
             return;
         }
         // Le menu reste ouvert : l'inventaire affiché en dessous devient celui de la page (voir onPageSwitch)
@@ -411,34 +411,38 @@ public final class PagesMenu implements Listener {
             ItemStack source = event.getCurrentItem();
             if (event.getSlot() == manager.getSwitcherSlot() || source == null || source.isEmpty()) return;
             if (!manager.canBeIcon(source)) {
-                play(player, "deny", "entity.zombie.break_wooden_door");
+                play(player, "deny", "ENTITY_VILLAGER_NO;0.6;1.0");
                 return;
             }
             manager.setPageIcon(player, page, source);
             renderSettings(menu, data);
-            play(player, "success", "entity.horse.armor");
+            play(player, "success", "ENTITY_EXPERIENCE_ORB_PICKUP;0.35;1.2");
             return;
         }
         switch (event.getRawSlot()) {
             case SLOT_NAME -> later(player, online -> {
                 if (plugin.getPageNameDialog().open(online, page)) return;
-                play(online, "deny", "entity.zombie.break_wooden_door");
+                play(online, "deny", "ENTITY_VILLAGER_NO;0.6;1.0");
                 MessageUtil.sendMessage(online, config.getMessage("pages_name_unsupported"));
             });
             case SLOT_RESERVED -> {
-                manager.togglePageReserved(player, page);
+                boolean reserved = manager.togglePageReserved(player, page);
                 renderSettings(menu, data);
-                play(player, "success", "entity.horse.armor");
+                if (reserved) {
+                    play(player, "toggle_on", "UI_BUTTON_CLICK;0.25;1.0");
+                } else {
+                    play(player, "toggle_off", "UI_BUTTON_CLICK;0.25;0.8");
+                }
             }
             case SLOT_RESET -> {
                 if (data.getIcon(page) == null) return;
                 manager.setPageIcon(player, page, null);
                 renderSettings(menu, data);
-                play(player, "success", "entity.horse.armor");
+                play(player, "success", "ENTITY_EXPERIENCE_ORB_PICKUP;0.35;1.2");
             }
             case SLOT_BACK -> {
                 later(player, this::openList);
-                play(player, "navigate", "entity.bat.takeoff");
+                play(player, "navigate", "ITEM_BOOK_PAGE_TURN;0.8;1.0");
             }
             default -> {
             }
@@ -515,7 +519,7 @@ public final class PagesMenu implements Listener {
     }
 
     private void play(Player player, String name, String fallback) {
-        Sound sound = config.getMenuSound(name, fallback);
-        if (sound != null) player.playSound(player.getLocation(), sound, config.getSoundVolume(), 1.0f);
+        ConfigManager.SoundSpec sound = config.getMenuSound(name, fallback);
+        if (sound != null) player.playSound(player.getLocation(), sound.sound(), sound.volume(), sound.pitch());
     }
 }

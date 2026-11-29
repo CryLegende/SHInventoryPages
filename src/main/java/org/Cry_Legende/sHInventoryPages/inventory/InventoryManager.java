@@ -127,10 +127,8 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     private boolean saveOnPageSwitch;
     private boolean savePlayerFileOnSwitch;
     private int switchCooldownTicks;
-    private Sound switchSound;
-    private Sound failSound;
-    private float soundVolume;
-    private float soundPitch;
+    private ConfigManager.SoundSpec switchSound;
+    private ConfigManager.SoundSpec failSound;
     private Sound overflowSound;
     private float overflowVolume;
     private float overflowPitch;
@@ -294,8 +292,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         this.switchSound = sounds ? config.getSwitchPageSound() : null;
         this.failSound = sounds ? config.getSwitchFailSound() : null;
         this.overflowSound = sounds ? config.getOverflowSound() : null;
-        this.soundVolume = config.getSoundVolume();
-        this.soundPitch = config.getSoundPitch();
         this.overflowVolume = config.getOverflowSoundVolume();
         this.overflowPitch = config.getOverflowSoundPitch();
         this.noticeCooldownTicks = config.getOverflowNoticeCooldownTicks();
@@ -1331,7 +1327,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
         if (switching.contains(uuid)) return false;
         if (!pagesOpen(player)) {
-            playSound(player, failSound, soundVolume, soundPitch);
+            playSound(player, failSound);
             MessageUtil.sendMessage(player, config.getMessage("cant_switch_here"));
             updateSwitcherItem(player);
             return false;
@@ -1386,7 +1382,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             // que celui-ci est validé en base : simple feuilletage, rien à écrire
             alignedSave(player, data);
         }
-        playSound(player, switchSound, soundVolume, soundPitch);
+        playSound(player, switchSound);
         return true;
     }
 
@@ -1396,7 +1392,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     public void playFailSound(Player player) {
-        playSound(player, failSound, soundVolume, soundPitch);
+        playSound(player, failSound);
     }
 
     /**
@@ -2062,6 +2058,12 @@ public class InventoryManager implements ISHInventoryPagesAPI {
 
     public int getSwitcherSlot() {
         return switcherSlot;
+    }
+
+    private void playSound(Player player, ConfigManager.SoundSpec spec) {
+        if (player != null && spec != null) {
+            player.playSound(player.getLocation(), spec.sound(), spec.volume(), spec.pitch());
+        }
     }
 
     private void playSound(Player player, Sound sound, float volume, float pitch) {

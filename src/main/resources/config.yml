@@ -192,12 +192,21 @@ menu:
     reserved_off: "GRAY_DYE"
     reset_icon: "BARRIER"
     back: "PAPER"
-  # Volume : sounds.volume ; coupés avec sounds.enabled
+  # Sons du menu : NOM_DU_SON;volume;hauteur (sans volume, celui de sounds.volume ; sans hauteur, 1). Vide ou none : aucun son.
+  # Coupés avec sounds.enabled
   sounds:
-    open: "ui.toast.in"
-    navigate: "entity.bat.takeoff"
-    success: "entity.horse.armor"
-    deny: "entity.zombie.break_wooden_door"
+    # Ouverture de la liste par la commande : aucun son
+    open: ""
+    # Sous-menu de réglage d'une page, retour à la liste
+    navigate: "ITEM_BOOK_PAGE_TURN;0.8;1.0"
+    # Icône posée ou retirée d'une page
+    success: "ENTITY_EXPERIENCE_ORB_PICKUP;0.35;1.2"
+    # Réservation d'une page allumée
+    toggle_on: "UI_BUTTON_CLICK;0.25;1.0"
+    # Réservation d'une page éteinte
+    toggle_off: "UI_BUTTON_CLICK;0.25;0.8"
+    # Page verrouillée, objet refusé comme icône
+    deny: "ENTITY_VILLAGER_NO;0.6;1.0"
 
 # Remplace le sélecteur dans les mondes interdits, pendant un blocage (parcours...) et pendant le chargement
 barrier_item:
@@ -218,8 +227,11 @@ blacklist:
 sounds:
   # Coupe tous les sons du plugin
   enabled: true
-  switch_page: "UI_BUTTON_CLICK"
-  switch_fail: "BLOCK_ANVIL_LAND"
+  # Sons au format NOM_DU_SON;volume;hauteur (sans volume ni hauteur, volume et pitch ci-dessous). Vide ou none : aucun son.
+  # Changement de page d'inventaire
+  switch_page: "ITEM_BOOK_PAGE_TURN;0.8;1.0"
+  # Changement de page refusé (zone interdite, page verrouillée)
+  switch_fail: "ENTITY_VILLAGER_NO;0.6;1.0"
   volume: 0.8
   pitch: 1.2
 

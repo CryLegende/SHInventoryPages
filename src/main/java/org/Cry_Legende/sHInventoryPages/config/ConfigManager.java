@@ -347,9 +347,12 @@ public class ConfigManager {
         return material("menu.materials." + name, fallback);
     }
 
-    /** Son d'une action du menu (menu.sounds.&lt;name&gt;), ou null si les sons sont coupés. */
-    public Sound getMenuSound(String name, String fallback) {
-        return soundsEnabled() ? getSound("menu.sounds." + name, fallback) : null;
+    /**
+     * Son d'une action du menu (menu.sounds.&lt;name&gt;, NOM ou NOM;volume;hauteur), ou null si les sons sont coupés.
+     * Sans volume écrit, celui de sounds.volume ; sans hauteur, 1.
+     */
+    public SoundSpec getMenuSound(String name, String fallback) {
+        return soundsEnabled() ? getSoundSpec("menu.sounds." + name, fallback, getSoundVolume(), 1.0f) : null;
     }
 
     // --- Blacklist ---
@@ -385,12 +388,14 @@ public class ConfigManager {
         return config.getBoolean("sounds.enabled", true);
     }
 
-    public Sound getSwitchPageSound() {
-        return getSound("sounds.switch_page", "UI_BUTTON_CLICK");
+    /** Changement de page (sounds.switch_page, NOM ou NOM;volume;hauteur ; sans eux, sounds.volume et sounds.pitch). */
+    public SoundSpec getSwitchPageSound() {
+        return getSoundSpec("sounds.switch_page", "ITEM_BOOK_PAGE_TURN;0.8;1.0", getSoundVolume(), getSoundPitch());
     }
 
-    public Sound getSwitchFailSound() {
-        return getSound("sounds.switch_fail", "BLOCK_ANVIL_LAND");
+    /** Changement de page refusé (sounds.switch_fail, même format). */
+    public SoundSpec getSwitchFailSound() {
+        return getSoundSpec("sounds.switch_fail", "ENTITY_VILLAGER_NO;0.6;1.0", getSoundVolume(), getSoundPitch());
     }
 
     public float getSoundVolume() {
@@ -399,6 +404,39 @@ public class ConfigManager {
 
     public float getSoundPitch() {
         return (float) config.getDouble("sounds.pitch", 1.2);
+    }
+
+    /** Son, volume et hauteur d'une clé de config. */
+    public record SoundSpec(Sound sound, float volume, float pitch) {
+    }
+
+    /**
+     * Son d'une clé de config au format NOM ou NOM;volume;hauteur (vide ou none : aucun son). Un volume ou une hauteur
+     * absent prend la valeur donnée ; un son invalide est remplacé par celui du défaut.
+     */
+    private SoundSpec getSoundSpec(String path, String defaultSpec, float defaultVolume, float defaultPitch) {
+        String raw = config.getString(path, defaultSpec);
+        if (raw == null || raw.isBlank() || raw.trim().equalsIgnoreCase("none")) {
+            return null;
+        }
+        String[] parts = raw.split(";");
+        Sound sound = sound(parts[0]);
+        if (sound == null) {
+            plugin.getLogger().warning("Invalid sound name '" + parts[0].trim() + "' at path '" + path + "' in config.yml. Using default: " + defaultSpec);
+            sound = sound(defaultSpec.split(";")[0]);
+        }
+        if (sound == null) {
+            return null;
+        }
+        float volume = defaultVolume;
+        float pitch = defaultPitch;
+        try {
+            if (parts.length > 1) volume = Float.parseFloat(parts[1].trim());
+            if (parts.length > 2) pitch = Float.parseFloat(parts[2].trim());
+        } catch (NumberFormatException e) {
+            plugin.getLogger().warning("Invalid sound volume or pitch '" + raw + "' at path '" + path + "' in config.yml.");
+        }
+        return new SoundSpec(sound, volume, pitch);
     }
 
     private Sound getSound(String path, String defaultSound) {
