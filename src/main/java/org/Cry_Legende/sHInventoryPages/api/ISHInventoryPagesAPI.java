@@ -48,6 +48,21 @@ public interface ISHInventoryPagesAPI {
     @NotNull Map<Integer, ItemStack> removeItems(@NotNull Player player, @NotNull ItemStack... items);
 
     /**
+     * Retire au plus {@code amount} exemplaires d'un objet ({@code isSimilar}) des autres pages accessibles du joueur,
+     * jamais de l'inventaire porté, et les rend en une seule pile : de quoi remplir un emplacement de l'inventaire
+     * porté avec ce qui est rangé ailleurs. Pages parcourues par numéro croissant, une pile partielle puis la suivante ;
+     * les pages réservées par le joueur (rangement automatique coupé) sont sautées, comme pour {@link #addItems}.
+     * Au plus une pile de l'objet ({@code max_stack_size}) est rendue, même si {@code amount} est plus grand.
+     *
+     * <p>Thread principal. Rien n'est retiré tant que les pages ne sont pas chargées, si elles sont figées (parcours,
+     * monde interdit) ou en train de changer. La page modifiée est écrite en base peu après, avec l'inventaire porté.
+     * L'appelant doit poser la pile rendue : sinon les objets sont perdus.</p>
+     *
+     * @return la pile retirée et la première page d'où elle vient, {@link PageTake#NONE} si rien n'a été retiré
+     */
+    @NotNull PageTake takeFromStoredPages(@NotNull Player player, @NotNull ItemStack item, int amount);
+
+    /**
      * Applique une opération faite pour l'inventaire porté (vente de tout l'inventaire, tri...) à chacune des autres
      * pages accessibles du joueur, l'une après l'autre : la page est posée dans les emplacements 0 à 35 (sauf celui du
      * sélecteur), {@code action} reçoit son numéro et peut modifier l'inventaire comme il le ferait pour l'inventaire

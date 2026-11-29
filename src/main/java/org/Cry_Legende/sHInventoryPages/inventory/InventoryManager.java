@@ -2,6 +2,7 @@ package org.Cry_Legende.sHInventoryPages.inventory;
 
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.api.ISHInventoryPagesAPI;
+import org.Cry_Legende.sHInventoryPages.api.PageTake;
 import org.Cry_Legende.sHInventoryPages.api.event.PlayerItemsStoredEvent;
 import org.Cry_Legende.sHInventoryPages.api.event.PlayerPageSwitchEvent;
 import org.Cry_Legende.sHInventoryPages.config.ConfigManager;
@@ -2322,6 +2323,24 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             }
         }
         return leftovers;
+    }
+
+    @Override
+    public @NotNull PageTake takeFromStoredPages(@NotNull Player player, @NotNull ItemStack item, int amount) {
+        requireMainThread();
+        if (item.isEmpty() || amount <= 0 || retired("takeFromStoredPages") || !usableTarget(player) || player.isDead()) {
+            return PageTake.NONE;
+        }
+        UUID uuid = player.getUniqueId();
+        PlayerInventoryData data = cache.get(uuid);
+        if (data == null || switching.contains(uuid) || !pagesOpen(player)) return PageTake.NONE;
+        PlayerInventoryData.StoredTake take = data.takeStored(item, Math.min(amount, SlotFiller.stackLimit(item)));
+        if (take.taken() <= 0) return PageTake.NONE;
+        // Page modifiée et inventaire porté écrits ensemble peu après, comme après removeItems
+        scheduleDeferredSave(uuid);
+        ItemStack stack = take.sample().clone();
+        stack.setAmount(take.taken());
+        return new PageTake(stack, take.firstPage());
     }
 
     @Override

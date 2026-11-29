@@ -398,15 +398,34 @@ public class PlayerInventoryData {
 
     /** Retire au plus {@code amount} exemplaires de {@code template} des pages accessibles autres que la courante. */
     int removeStored(ItemStack template, int amount) {
+        return takeFrom(template, amount, false).taken();
+    }
+
+    /** Résultat d'une prise dans les pages enregistrées : quantité, première page touchée, un des objets retirés. */
+    record StoredTake(int taken, int firstPage, ItemStack sample) {
+    }
+
+    /**
+     * Retire au plus {@code amount} exemplaires de {@code template} des pages accessibles autres que la courante, par
+     * numéro croissant, pages réservées par le joueur sautées (comme pour le rangement automatique).
+     */
+    StoredTake takeStored(ItemStack template, int amount) {
+        return takeFrom(template, amount, true);
+    }
+
+    private StoredTake takeFrom(ItemStack template, int amount, boolean skipReserved) {
         int remaining = amount;
+        int firstPage = -1;
+        ItemStack sample = null;
         for (int n = 1; n <= maxPages && remaining > 0; n++) {
-            if (!isStorable(n)) continue;
+            if (skipReserved ? !isFillable(n) : !isStorable(n)) continue;
             ItemStack[] page = pages.get(n);
             if (page == null) continue;
             boolean changed = false;
             for (int i = 0; i < page.length && remaining > 0; i++) {
                 ItemStack item = page[i];
                 if (item == null || !item.isSimilar(template)) continue;
+                if (sample == null) sample = item.clone();
                 int taken = Math.min(item.getAmount(), remaining);
                 remaining -= taken;
                 if (taken == item.getAmount()) {
@@ -418,9 +437,12 @@ public class PlayerInventoryData {
                 }
                 changed = true;
             }
-            if (changed) touch(n);
+            if (changed) {
+                touch(n);
+                if (firstPage < 0) firstPage = n;
+            }
         }
-        return amount - remaining;
+        return new StoredTake(amount - remaining, firstPage, sample);
     }
 
     /** Pages accessibles et lisibles, dans l'ordre de passage du sélecteur. */

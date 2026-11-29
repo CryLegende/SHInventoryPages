@@ -57,6 +57,7 @@ Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinvent
 |---|---|
 | `addItems(player, items...)` | à la place d'`Inventory#addItem` : inventaire porté puis pages suivantes ; rend les restes |
 | `removeItems(player, items...)` / `countItems(player, item)` | sur l'inventaire porté et les pages accessibles |
+| `takeFromStoredPages(player, item, amount)` | retire au plus une pile d'un objet des autres pages (jamais de l'inventaire porté, pages réservées sautées) et la rend avec le numéro de la première page touchée, pour remplir un emplacement de l'inventaire porté |
 | `getFreeSpace(player, item)` | place restante sur toutes les pages |
 | `applyToStoredPages(player, operation, action)` | applique une opération faite pour l'inventaire porté (vente de tout, tri...) à chaque autre page, posée le temps d'un tick comme inventaire porté ; copie dans l'historique juste avant |
 | `blockPageSwitching` / `unblockPageSwitching` | fige les pages (parcours, mini-jeux) |
