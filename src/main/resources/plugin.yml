@@ -3,6 +3,7 @@ version: '${project.version}'
 main: org.Cry_Legende.sHInventoryPages.SHInventoryPages
 api-version: '1.21'
 author: Cry_Legende
+description: Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.
 # SHNetwork et HuskSync sont facultatifs : sans eux, rien ne change (serveur seul). Avec eux, les pages se partagent
 # entre serveurs (voir la section reseau de config.yml).
 softdepend: [PlaceholderAPI, SHNetwork, HuskSync, WorldGuard, ViaVersion]

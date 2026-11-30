@@ -17,7 +17,6 @@
 Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.
 
 - **Pages obtenues** : chaque joueur a les pages de base (`inventory.default_pages`) plus les pages qu'il a obtenues, gardées en base (`shinventorypages_extra_pages`) et plafonnées par `inventory.max_possible_pages`. `/shinventorypages pages add <joueur> [n]` ajoute des pages sans ordre d'obtention : deux récompenses d'une page donnent deux pages, quelle que soit celle reçue en premier. Le joueur voit sa nouvelle page dès l'écriture en base (sélecteur, menu ouvert, message), connecté ou non au moment de la commande ; aucune permission n'est relue. Une page retirée garde son contenu, cachée sous son numéro, et le rend quand elle est redonnée.
-
 - **Débordement multi-piles** : un objet donné à un joueur dont l'inventaire porté est plein (`/give`, reste d'un don de plugin à ses pieds, bloc qu'il vient de casser) est découpé selon sa taille de pile (`max_stack_size` compris) et rangé dans les pages suivantes : piles partielles puis emplacements vides, page par page. Rien n'est jamais rangé deux fois ni perdu : ce qui ne tient nulle part reste au sol. Décidé avant WildStacker, qui n'empile que le reste ; les piles gérées par WildStacker (quantité cachée) ne sont jamais touchées.
 - **Ramassage vers les pages** : un objet au sol que le joueur touche alors que son inventaire porté n'en peut rien prendre (butin d'une créature, objet jeté, pile empilée par WildStacker) est rangé dans ses autres pages au lieu de rester au sol. Les règles de ramassage de l'île (SuperiorSkyblock2) et le drapeau `item-pickup` des régions WorldGuard s'appliquent comme au ramassage normal. WildStacker relit la quantité de la pile après le ramassage : rien n'est compté deux fois.
 - **Historique des pages** : une copie de toutes les pages est gardée en base aux mêmes moments qu'InventoryRollbackPlus pour l'inventaire porté (connexion, déconnexion, mort), toutes les 30 minutes si les pages ont changé, et avant toute opération sur toutes les pages (`/sell allpages` de SHSell, restauration). `/shinventorypages history <joueur>` les liste et affiche chaque page ; avec la permission de restauration, un clic copie un objet, shift + clic sur le bouton remplace la page du joueur (l'état d'avant est lui-même gardé).
@@ -41,13 +40,13 @@ Trois mécanismes se complètent, le plugin attend les deux premiers avant de li
 
 - **Barrière de SHNetwork** (les pages en base) : au départ d'un joueur, l'écriture de ses pages est inscrite auprès de SHNetwork, qui ne publie « sauvegardé » qu'une fois cette écriture validée (ou en échec). Le serveur d'arrivée attend cette confirmation avant de lire les pages, jusqu'à `reseau.attente-max-secondes` (serveur de départ arrêté brutalement : il charge alors les pages telles que la base les a).
 - **Verrou de HuskSync** (l'inventaire porté) : HuskSync verrouille le joueur à son arrivée et lui applique son inventaire (page portée et sélecteur compris) dès que le serveur de départ l'a enregistré. Les deux plugins n'ont aucun verrou en commun, ils se déclenchent séparément au même départ. Le plugin attend l'événement de fin de synchronisation de HuskSync avant de lire le sélecteur de l'inventaire porté et de capturer la page portée : le faire avant prendrait l'inventaire local périmé pour la page portée, qui serait ensuite écrite en base. Si HuskSync ne termine pas en `reseau.attente-husksync-secondes`, le joueur est déconnecté sans que ses pages soient chargées (comme quand la base est injoignable).
-- **Version de session** (le dernier qui écrit ne gagne plus) : chaque chargement augmente `shinventorypages_sync.version` dans la même transaction que la lecture des pages. Chaque écriture relit cette ligne sous verrou et n'est acceptée que si la version est celle de son chargement. Une écriture d'un serveur que l'autre a dépassé (barrière expirée pendant une panne de base, par exemple) est refusée et gardée dans `unsaved/` sous un fichier `.superseded`, jamais reprise toute seule (`/shinventorypages recover <fichier> force` après examen).
+- **Version de session** (une écriture périmée est refusée) : chaque chargement augmente `shinventorypages_sync.version` dans la même transaction que la lecture des pages. Chaque écriture relit cette ligne sous verrou et n'est acceptée que si la version est celle de son chargement. Une écriture d'un serveur que l'autre a dépassé (barrière expirée pendant une panne de base, par exemple) est refusée et gardée dans `unsaved/` sous un fichier `.superseded`, jamais reprise toute seule (`/shinventorypages recover <fichier> force` après examen).
 
 À l'arrêt d'un serveur, la tâche de départ confiée à SHNetwork capture et écrit les pages de chaque joueur encore connecté avant que le serveur n'annonce son départ : un joueur renvoyé tout de suite sur l'autre serveur y retrouve ses pages à jour.
 
 Copies de secours : l'écriture d'un départ est réessayée pendant `performance.end_of_session_retry_seconds`, puis copiée dans la table `shinventorypages_unsaved` (lisible par tous les serveurs), ou sur disque si la base ne répond pas. Une copie porte la version de la session qui l'a produite et n'est reprise à la connexion que si aucun autre serveur n'a repris le joueur depuis.
 
-Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinventorypages_sync` et `shinventorypages_unsaved`, dans la base des pages. Sans SHNetwork, ou avec SQLite, le plugin se comporte comme avant : rien n'est créé ni lu.
+Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinventorypages_sync` et `shinventorypages_unsaved`, dans la base des pages. Sans SHNetwork, ou avec SQLite, rien n'est créé ni lu.
 
 ## API
 
@@ -65,36 +64,35 @@ Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinvent
 
 ## Commandes
 
-Joueurs :
-
-| Commande | Description | Permission |
-|---|---|---|
-| `/pages` (alias `/page`) | Menu des pages : clic gauche pour porter une page, clic droit pour son icône, son nom et sa réserve | `shinventorypages.menu`, réglages : `shinventorypages.menu.customize` |
-| `/pages <numéro>` | Porte directement cette page | `shinventorypages.menu` |
+| Commande | Alias | Description | Permission |
+|---|---|---|---|
+| `/pages` | `/page` | Menu des pages : clic gauche pour porter une page, clic droit pour son icône, son nom et sa réserve. | `shinventorypages.menu`, réglages : `shinventorypages.menu.customize` |
+| `/pages <numéro>` | `/page` | Porte directement cette page. | `shinventorypages.menu` |
+| `/shinventorypages reload` | `/ship` | Recharge réglages et messages (pas la base ni la section `reseau`) ; un fichier invalide annule le rechargement. | `shinventorypages.admin.reload` |
+| `/shinventorypages saveall` | `/ship` | Écrit les pages de tous les joueurs. | `shinventorypages.admin.saveall` |
+| `/shinventorypages info <joueur>` | `/ship` | Pages d'un joueur : contenu, pages cachées et illisibles. | `shinventorypages.admin.info` |
+| `/shinventorypages recover <fichier> [force]` | `/ship` | Réimporte un fichier de `unsaved/` (joueur hors ligne). Mode réseau : refuse un fichier d'une session dépassée par un autre serveur, sauf `force`. | `shinventorypages.admin.recover` |
+| `/shinventorypages pages add <joueur> [n]` | `/ship` | Donne `n` pages en plus (1 sans `n`), joueur connecté ou non (déjà venu) ; effet immédiat. | `shinventorypages.admin.pages` |
+| `/shinventorypages pages remove <joueur> [n]` | `/ship` | Retire `n` pages obtenues (1 sans `n`) ; une page retirée garde son contenu, cachée. | `shinventorypages.admin.pages` |
+| `/shinventorypages pages set <joueur> <n>` | `/ship` | Met le joueur à `n` pages au total. | `shinventorypages.admin.pages` |
+| `/shinventorypages pages show <joueur>` | `/ship` | Nombre de pages du joueur, dont pages obtenues. | `shinventorypages.admin.pages` |
+| `/shinventorypages history <joueur>` | `/ship` | Historique de toutes les pages d'un joueur, connecté ou non. | `shinventorypages.history` |
 
 Sélecteur : clic droit = page suivante, clic gauche = page précédente, shift + clic = menu des pages, touche 1 à 9 au survol = page de ce numéro.
 
-Racine d'administration `/shinventorypages`, alias `/ship`. Chaque sous-commande a sa permission ; sans argument, une ligne d'usage ne liste que celles que l'expéditeur peut utiliser.
-
-| Commande | Description | Permission |
-|---|---|---|
-| `/shinventorypages reload` | Recharge réglages et messages (pas la base ni la section `reseau`) ; un fichier invalide annule le rechargement | `shinventorypages.admin.reload` |
-| `/shinventorypages saveall` | Écrit les pages de tous les joueurs | `shinventorypages.admin.saveall` |
-| `/shinventorypages info <joueur>` | Pages d'un joueur : contenu, pages cachées et illisibles | `shinventorypages.admin.info` |
-| `/shinventorypages recover <fichier> [force]` | Réimporte un fichier de `unsaved/` (joueur hors ligne). Mode réseau : refuse un fichier d'une session dépassée par un autre serveur, sauf `force`. | `shinventorypages.admin.recover` |
-| `/shinventorypages pages add <joueur> [n]` | Donne `n` pages en plus (1 sans `n`), joueur connecté ou non (déjà venu) ; effet immédiat | `shinventorypages.admin.pages` |
-| `/shinventorypages pages remove <joueur> [n]` | Retire `n` pages obtenues (1 sans `n`) ; une page retirée garde son contenu, cachée | `shinventorypages.admin.pages` |
-| `/shinventorypages pages set <joueur> <n>` | Met le joueur à `n` pages au total | `shinventorypages.admin.pages` |
-| `/shinventorypages pages show <joueur>` | Nombre de pages du joueur, dont pages obtenues | `shinventorypages.admin.pages` |
-| `/shinventorypages history <joueur>` | Historique de toutes les pages d'un joueur, connecté ou non | `shinventorypages.history` |
+Chaque sous-commande d'administration a sa permission ; sans argument, une ligne d'usage ne liste que celles que l'expéditeur peut utiliser.
 
 ## Permissions
 
 | Permission | Description | Par défaut |
 |---|---|---|
-| `shinventorypages.*` | Grants all permissions for SHInventoryPages. | `op` |
+| `shinventorypages.*` | Toutes les permissions du plugin. | `op` |
 | `shinventorypages.admin` | Toutes les sous-commandes d'administration (parent des cinq suivantes) | `op` |
-| `shinventorypages.admin.reload`, `.saveall`, `.info`, `.recover`, `.pages` | Une permission par sous-commande | `false` |
+| `shinventorypages.admin.reload` | `/shinventorypages reload`. | `false` |
+| `shinventorypages.admin.saveall` | `/shinventorypages saveall`. | `false` |
+| `shinventorypages.admin.info` | `/shinventorypages info`. | `false` |
+| `shinventorypages.admin.recover` | `/shinventorypages recover`. | `false` |
+| `shinventorypages.admin.pages` | `/shinventorypages pages`. | `false` |
 | `shinventorypages.history` | Ouvre l'historique des pages d'un joueur (`/shinventorypages history <joueur>`) | `op` |
 | `shinventorypages.history.restore` | Copier un objet de l'historique, restaurer une page | `op` |
 | `shinventorypages.menu` | Menu des pages (`/pages`, shift + clic sur le sélecteur) et `/pages <numéro>` | `true` |
