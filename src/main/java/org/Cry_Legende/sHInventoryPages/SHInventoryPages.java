@@ -50,6 +50,7 @@ public final class SHInventoryPages extends JavaPlugin {
     private BukkitTask captureTask;
     private BukkitTask historyTask;
     private BukkitTask historyPurgeTask;
+    private BukkitTask noticeTask;
     private PageHistory pageHistory;
     private HistoryMenus historyMenus;
     private PagesMenu pagesMenu;
@@ -270,6 +271,8 @@ public final class SHInventoryPages extends JavaPlugin {
         }
         // Changements de nombre de pages qui attendent que le joueur puisse quitter sa page portée
         pageCountTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::refreshPendingPageCounts, 20L, 20L);
+        // Barre d'action du débordement : au plus une par joueur toutes les 5 ticks, avec le dernier compte
+        noticeTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::flushOverflowNotices, 5L, 5L);
         long capture = configManager.getCaptureInterval() * 20L;
         if (capture > 0) {
             captureTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::captureAllLive, capture, capture);
@@ -290,6 +293,8 @@ public final class SHInventoryPages extends JavaPlugin {
         if (captureTask != null) captureTask.cancel();
         if (historyTask != null) historyTask.cancel();
         if (historyPurgeTask != null) historyPurgeTask.cancel();
+        if (noticeTask != null) noticeTask.cancel();
+        noticeTask = null;
         autoSaveTask = null;
         pageCountTask = null;
         captureTask = null;

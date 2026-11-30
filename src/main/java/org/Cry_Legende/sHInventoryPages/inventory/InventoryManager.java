@@ -101,8 +101,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     // fil du monde du joueur. Les entrées d'un joueur ne sont touchées que par le fil de son monde.
     private final Set<UUID> deferredSaves = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> lastSwitchTick = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> lastStoredNotice = new ConcurrentHashMap<>();
-    private final Map<UUID, Integer> lastFullNotice = new ConcurrentHashMap<>();
     private final Map<UUID, Deque<Reservation>> reservations = new ConcurrentHashMap<>();
     /**
      * Joueurs dont l'inventaire porté est en train d'être remplacé par une autre page. Un ensemble par joueur : avec
@@ -132,7 +130,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     private Sound overflowSound;
     private float overflowVolume;
     private float overflowPitch;
-    private int noticeCooldownTicks;
+    private final OverflowNotices notices;
     private int reservationTicks;
     private long deferredSaveTicks;
     private long endOfSessionRetryMillis;
@@ -269,6 +267,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         this.dbExecutor = dbExecutor;
         this.switcherKey = new NamespacedKey(plugin, "is_switcher");
         this.pageKey = new NamespacedKey(plugin, "page");
+        this.notices = new OverflowNotices(config);
         updateSettingsFromConfig();
     }
 
@@ -294,7 +293,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         this.overflowSound = sounds ? config.getOverflowSound() : null;
         this.overflowVolume = config.getOverflowSoundVolume();
         this.overflowPitch = config.getOverflowSoundPitch();
-        this.noticeCooldownTicks = config.getOverflowNoticeCooldownTicks();
+        notices.configure(config.getOverflowNoticeCooldownTicks(), config.isOverflowNoticeActionBar());
         this.reservationTicks = config.getOverflowReservationTicks();
         this.deferredSaveTicks = config.getDeferredSaveTicks();
         this.endOfSessionRetryMillis = config.getEndOfSessionRetrySeconds() * 1000L;
@@ -659,8 +658,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         lastSwitchTick.remove(uuid);
         lastAlignedSave.remove(uuid);
         alignedPending.remove(uuid);
-        lastStoredNotice.remove(uuid);
-        lastFullNotice.remove(uuid);
+        notices.forget(uuid);
         reservations.remove(uuid);
         pickupBackoff.remove(uuid);
         pendingPageCounts.remove(uuid);
@@ -1635,9 +1633,9 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             }
             playSound(player, overflowSound, overflowVolume, overflowPitch);
         }
-        if (placement.stored() > 0) notifyStored(player, placement.stored(), placement.firstPage());
+        if (placement.stored() > 0) notices.stored(player, placement.stored(), placement.firstPage());
         PlayerInventoryData data = cache.get(player.getUniqueId());
-        if (left > 0 && data != null && data.getMaxPages() > 1) notifyFull(player);
+        if (left > 0 && data != null && data.getMaxPages() > 1) notices.full(player);
     }
 
     /** Un joueur a ramassé des objets : la place qui leur était réservée est libérée. */
@@ -1712,10 +1710,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             entity.setItemStack(rest);
         }
         playSound(player, overflowSound, overflowVolume, overflowPitch);
-        if (cooldownPassed(lastStoredNotice, uuid)) {
-            player.sendActionBar(MessageUtil.component(config.getMessage("item_picked_up_to_page",
-                "%amount%", String.valueOf(stored), "%page%", String.valueOf(placement.firstPage()))));
-        }
+        notices.stored(player, stored, placement.firstPage());
     }
 
     public boolean isOverflowEnabled() {
@@ -1738,23 +1733,9 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         return explosionRadius;
     }
 
-    private void notifyStored(Player player, int amount, int page) {
-        if (!cooldownPassed(lastStoredNotice, player.getUniqueId())) return;
-        MessageUtil.sendMessage(player, config.getMessage("item_sent_to_next_page",
-            "%amount%", String.valueOf(amount), "%page%", String.valueOf(page)));
-    }
-
-    private void notifyFull(Player player) {
-        if (!cooldownPassed(lastFullNotice, player.getUniqueId())) return;
-        MessageUtil.sendMessage(player, config.getMessage("all_pages_full"));
-    }
-
-    private boolean cooldownPassed(Map<UUID, Integer> lastTicks, UUID uuid) {
-        int now = Bukkit.getCurrentTick();
-        Integer last = lastTicks.get(uuid);
-        if (last != null && now - last < noticeCooldownTicks) return false;
-        lastTicks.put(uuid, now);
-        return true;
+    /** Barres d'action du débordement en attente (tâche du fil principal). */
+    public void flushOverflowNotices() {
+        notices.flush();
     }
 
     // =========================================================================
@@ -2240,7 +2221,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 leftovers.put(i, rest);
             }
         }
-        if (stored > 0) notifyStored(player, stored, firstPage);
+        if (stored > 0) notices.stored(player, stored, firstPage);
         return leftovers;
     }
 

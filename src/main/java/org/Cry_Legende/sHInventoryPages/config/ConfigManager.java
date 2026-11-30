@@ -215,7 +215,7 @@ public class ConfigManager {
     }
 
     public boolean isCaptureBrokenBlockDrops() {
-        return config.getBoolean("overflow.capture_broken_block_drops", true);
+        return config.getBoolean("overflow.capture_broken_block_drops", false);
     }
 
     /** Objet sans propriétaire posé par un plugin : distance horizontale maximale aux pieds du joueur. */
@@ -256,8 +256,14 @@ public class ConfigManager {
         return config.getBoolean("performance.save_player_file_on_page_switch", true);
     }
 
+    /** Délai sans débordement (ticks) après lequel la ligne du chat revient au débordement suivant. */
     public int getOverflowNoticeCooldownTicks() {
-        return Math.max(0, config.getInt("overflow.notice_cooldown_ticks", 60));
+        return Math.max(0, config.getInt("overflow.notice_cooldown_ticks", 6000));
+    }
+
+    /** Barre d'action qui compte les objets rangés pendant un débordement. */
+    public boolean isOverflowNoticeActionBar() {
+        return config.getBoolean("overflow.notice_action_bar", true);
     }
 
     public Sound getOverflowSound() {

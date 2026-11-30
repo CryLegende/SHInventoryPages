@@ -30,8 +30,9 @@ import java.util.UUID;
  * lieu de rester au sol.
  *
  * <p>Est donné à un joueur : un objet qui lui est destiné ({@code /give}, {@code Player#give} : propriétaire
- * fixé), un objet tombé du bloc qu'il vient de casser, ou un objet sans lanceur qu'un plugin fait apparaître à ses
- * pieds (reste d'un {@code addItem}). Un objet né d'une mécanique du monde à ses pieds (ferme, piston, œuf...) ne
+ * fixé), un objet sans lanceur qu'un plugin fait apparaître à ses pieds (reste d'un {@code addItem}, reste d'un
+ * plugin de ramassage automatique), et, seulement avec {@code capture_broken_block_drops}, un objet tombé du bloc
+ * qu'il vient de casser, où qu'il soit. Un objet né d'une mécanique du monde à ses pieds (ferme, piston, œuf...) ne
  * l'est pas : il garde les règles de ramassage du serveur et des protections. Jamais : un objet jeté, le butin d'une
  * mort, la sortie d'un distributeur, une explosion, le bloc cassé par un autre joueur, un objet factice ou décoratif,
  * ni un objet qu'un plugin a marqué (ramassage par les créatures coupé, nom affiché : empileurs comme WildStacker,
@@ -97,7 +98,7 @@ public final class OverflowListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBlockBreakStart(BlockBreakEvent event) {
-        if (!manager.isOverflowEnabled()) return;
+        if (!manager.isOverflowEnabled() || !manager.isCaptureBrokenBlockDrops()) return;
         Block block = event.getBlock();
         resetIfNewTick(block.getWorld()).breaks.add(new BreakRecord(block, block.getLocation().add(0.5, 0.5, 0.5), event.getPlayer().getUniqueId()));
     }
@@ -232,7 +233,9 @@ public final class OverflowListener implements Listener {
         UUID owner = entity.getOwner();
         World world = location.getWorld();
         WorldRecords r = validRecords(world);
-        if (r != null && !r.breaks.isEmpty()) {
+        // Butin des blocs cassés laissé au sol (capture_broken_block_drops: false) : seules les règles des objets
+        // donnés s'appliquent, y compris près du bloc (reste qu'un plugin de ramassage pose aux pieds du joueur)
+        if (r != null && !r.breaks.isEmpty() && manager.isCaptureBrokenBlockDrops()) {
             BreakRecord closest = null;
             double closestDistance = BREAK_DROP_RADIUS_SQUARED;
             for (BreakRecord record : r.breaks) {
@@ -245,7 +248,6 @@ public final class OverflowListener implements Listener {
             }
             if (closest != null) {
                 // Tombé d'un bloc cassé ce tick : à celui qui l'a cassé, ou à personne
-                if (!manager.isCaptureBrokenBlockDrops()) return null;
                 if (owner != null && !owner.equals(closest.player())) return null;
                 Player breaker = Bukkit.getPlayer(closest.player());
                 return manager.isEligibleRecipient(breaker, world) ? new Target(breaker, false) : null;

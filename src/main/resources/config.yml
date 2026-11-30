@@ -96,8 +96,9 @@ inventory:
 
 # Débordement : un objet donné à un joueur dont l'inventaire porté est plein est rangé dans ses autres pages,
 # piles partielles d'abord, puis emplacements vides, page par page. Ce qui ne tient nulle part reste au sol.
-# Est donné : un objet qui lui est destiné (/give), un objet tombé du bloc qu'il vient de casser, ou le reste d'un
-# don qu'un autre plugin pose à ses pieds (crate, quête, boutique, butin qu'un plugin lui renvoie à ses pieds).
+# Est donné : un objet qui lui est destiné (/give), le reste d'un don qu'un autre plugin pose à ses pieds (crate,
+# quête, boutique, butin qu'un plugin de ramassage automatique lui renvoie à ses pieds), et, seulement avec
+# capture_broken_block_drops, un objet tombé du bloc qu'il vient de casser.
 # Jamais : un objet jeté, le butin tombé là où une créature ou un joueur meurt, un distributeur, une explosion,
 # une ferme, un piston ou un œuf aux pieds du joueur (règles de ramassage de l'île), un objet posé par un plugin
 # de ignored_plugins, ni un objet qu'un plugin marque en le faisant apparaître : les piles de WildStacker (spawners
@@ -120,15 +121,22 @@ overflow:
     - "ExemplePlugin"
     # Une seule mécanique d'un plugin, par sa classe ou son paquet Java
     - "com.exemple.plugin.DropRouter"
-  # Objets qui tombent d'un bloc que le joueur vient de casser (minage à distance)
-  capture_broken_block_drops: true
+  # Objets qui tombent d'un bloc que le joueur vient de casser, là où était le bloc : true = rangés dans ses pages
+  # quand son inventaire porté est plein, même s'il mine à distance (une forme de ramassage automatique). false =
+  # ils restent au sol comme en vanilla, et vont dans les pages quand le joueur passe dessus ; avec un plugin de
+  # ramassage automatique (/tpdrops) qui pose le reste aux pieds du joueur, ce reste va dans les pages.
+  capture_broken_block_drops: false
   # Autour d'une mort ou d'un distributeur, et d'une explosion (blocs) : objets du monde, jamais rangés
   loot_radius: 3.0
   explosion_radius: 10.0
   # Durée (ticks) pendant laquelle la place d'un objet laissé au ramassage reste réservée s'il n'est pas ramassé
   reservation_ticks: 60
-  # Délai minimal entre deux messages de débordement à un même joueur (ticks)
-  notice_cooldown_ticks: 60
+  # Messages du débordement : une ligne dans le chat quand des objets commencent à partir dans une autre page (ou à
+  # rester au sol, toutes les pages pleines), puis la barre d'action compte les objets rangés tant que ça dure.
+  # Délai sans débordement (ticks) après lequel la ligne du chat revient : 6000 = 5 minutes
+  notice_cooldown_ticks: 6000
+  # Barre d'action pendant le débordement (false : la ligne du chat seulement)
+  notice_action_bar: true
   sound: "ENTITY_ITEM_PICKUP"
   sound_volume: 0.5
   sound_pitch: 1.5
