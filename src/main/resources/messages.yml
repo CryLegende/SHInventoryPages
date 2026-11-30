@@ -49,10 +49,10 @@ data_loading: "&7&l« &e&lSH &8&l» &7Vos pages d'inventaire sont en cours de ch
 # Débordement (inventaire porté plein) : une ligne dans le chat quand il commence (%page% = page qui reçoit les
 # objets, %amount% = objets de ce premier rangement), puis la barre d'action tant qu'il dure (%amount% = objets
 # rangés depuis la ligne du chat, %page% = page du dernier rangement). Voir overflow.notice_cooldown_ticks.
-item_sent_to_next_page: "&7&l« &e&lSH &8&l» &7Inventaire plein : vos objets vont maintenant en &epage %page% &8(&7/pages&8)&7."
+item_sent_to_next_page: "&7&l« &e&lSH &8&l» &7Inventaire plein, vos objets vont maintenant en &epage %page% &8(&7/pages&8)&7."
 overflow_action_bar: "&7Inventaire plein &8» &e+%amount% &7rangé(s) en page &e%page%"
 # Toutes les pages pleines : des objets restent au sol (chat une fois par débordement, puis barre d'action)
-all_pages_full: "&7&l« &c&lSH &8&l» &7Toutes vos pages d'inventaire sont &cpleines &7: les objets restent au sol."
+all_pages_full: "&7&l« &c&lSH &8&l» &7Toutes vos pages d'inventaire sont &cpleines&7, les objets restent au sol."
 all_pages_full_action_bar: "&cInventaire et pages pleins &8» &7les objets restent au sol"
 # Pages obtenues (%amount% = pages en plus, %max_pages% = total)
 pages_obtained: "&7&l« &a&lSH &8&l» &7Nouvelle page d'inventaire débloquée : &a%max_pages% &7pages au total."
