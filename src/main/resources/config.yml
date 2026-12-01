@@ -286,7 +286,7 @@ history:
     join: 18
     quit: 18
     death: 18
-    periodic: 24
+    periodic: 18
     operation: 18
     restore: 18
   # Copie des joueurs connectés toutes les N minutes (0 = jamais), seulement si leurs pages ont changé
@@ -302,4 +302,16 @@ history:
     death: "SKELETON_SKULL"
     periodic: "CLOCK"
     operation: "GOLD_INGOT"
+    restore: "ENDER_CHEST"
+  # Objets des boutons des menus de l'historique
+  materials:
+    # Copies plus récentes ou plus anciennes, retour à la liste
+    arrows: "ARROW"
+    # Page précédente ou suivante d'une copie
+    page_arrows: "SPECTRAL_ARROW"
+    # Information sur la liste ou sur la page affichée
+    info: "BOOK"
+    # Séparation entre la page et les boutons
+    filler: "GRAY_STAINED_GLASS_PANE"
+    # Restauration de la page affichée
     restore: "ENDER_CHEST"

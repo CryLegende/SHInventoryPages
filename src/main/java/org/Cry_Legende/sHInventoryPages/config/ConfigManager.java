@@ -1,11 +1,11 @@
 package org.Cry_Legende.sHInventoryPages.config;
 
+import org.Cry_Legende.sHInventoryPages.FichierConfig;
+import org.Cry_Legende.sHInventoryPages.NomsJeu;
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -31,12 +31,25 @@ public class ConfigManager {
         this.plugin = plugin;
     }
 
+    /**
+     * Lecture au démarrage. Les options nouvelles du jar sont ajoutées aux fichiers du serveur ; un fichier illisible
+     * n'est pas réécrit et ses valeurs viennent du jar.
+     */
     public void loadConfig() {
-        plugin.saveDefaultConfig();
-        plugin.reloadConfig();
-        this.config = plugin.getConfig();
+        this.config = lenient("config.yml");
         this.messages = loadMessages();
         MessageUtil.setPluginPrefix(getPluginPrefix());
+    }
+
+    private YamlConfiguration lenient(String name) {
+        try {
+            return FichierConfig.charger(plugin, name);
+        } catch (IOException | InvalidConfigurationException e) {
+            plugin.getLogger().log(Level.SEVERE, "Cannot load " + name + ", jar values used: " + e.getMessage());
+            YamlConfiguration empty = new YamlConfiguration();
+            empty.setDefaults(bundled(name));
+            return empty;
+        }
     }
 
     /** Erreur de lecture d'un fichier de configuration : nom du fichier et cause. */
@@ -59,23 +72,21 @@ public class ConfigManager {
      */
     public void reloadStrict() throws ConfigException {
         YamlConfiguration newConfig = strict("config.yml");
-        newConfig.setDefaults(bundled("config.yml"));
         YamlConfiguration newMessages = strict("messages.yml");
-        newMessages.setDefaults(bundled("messages.yml"));
         this.config = newConfig;
         this.messages = newMessages;
         MessageUtil.setPluginPrefix(getPluginPrefix());
     }
 
+    /** Fichier du serveur complété par les options nouvelles du jar, valeurs du jar par défaut. */
     private YamlConfiguration strict(String name) throws ConfigException {
-        YamlConfiguration yaml = new YamlConfiguration();
         try {
-            yaml.load(new File(plugin.getDataFolder(), name));
+            return FichierConfig.charger(plugin, name);
         } catch (IOException | InvalidConfigurationException e) {
-            String reason = e.getMessage() == null ? e.toString() : e.getMessage().lines().findFirst().orElse("");
-            throw new ConfigException(name, reason);
+            String reason = e.getMessage() == null ? e.toString() : e.getMessage();
+            if (reason.startsWith(name + " : ")) reason = reason.substring(name.length() + 3);
+            throw new ConfigException(name, reason.lines().findFirst().orElse(""));
         }
-        return yaml;
     }
 
     private YamlConfiguration bundled(String name) {
@@ -110,15 +121,7 @@ public class ConfigManager {
                 }
             }
         }
-        YamlConfiguration loaded = YamlConfiguration.loadConfiguration(file);
-        try (InputStream in = plugin.getResource("messages.yml")) {
-            if (in != null) {
-                loaded.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(in, StandardCharsets.UTF_8)));
-            }
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "messages.yml du jar illisible", e);
-        }
-        return loaded;
+        return lenient("messages.yml");
     }
 
     // --- Database ---
@@ -462,19 +465,9 @@ public class ConfigManager {
         return sound; // null si les deux sont invalides
     }
 
-    /** Son lu en config : ancien nom (UI_BUTTON_CLICK) ou clé (minecraft:ui.button.click). Sound.valueOf est retiré en 26.x. */
+    /** Son lu en config : ancien nom (UI_BUTTON_CLICK) ou clé (minecraft:ui.button.click) ; null si inconnu (l'appelant prévient). */
     static Sound sound(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String s = raw.trim();
-        if (s.indexOf(':') >= 0 || s.indexOf('.') >= 0) {
-            NamespacedKey key = NamespacedKey.fromString(s.toLowerCase(Locale.ROOT));
-            return key == null ? null : Registry.SOUND_EVENT.get(key);
-        }
-        try {
-            return (Sound) Sound.class.getField(s.toUpperCase(Locale.ROOT)).get(null);
-        } catch (ReflectiveOperationException | ClassCastException e) {
-            return null;
-        }
+        return NomsJeu.son(raw, null, null);
     }
 
     // --- Death ---
@@ -499,7 +492,8 @@ public class ConfigManager {
 
     // --- Messages ---
     public String getPluginPrefix() {
-        return messages.getString("prefix", "");
+        String prefix = messages.getString("prefix");
+        return prefix == null ? "" : prefix;
     }
 
     /**
@@ -563,6 +557,11 @@ public class ConfigManager {
         // Sans valeur explicite : celle du config.yml du jar quand le fichier du serveur n'a pas encore la clé
         String icon = config.getString("history.icons." + moment);
         return icon != null ? icon : "PAPER";
+    }
+
+    /** Objet d'un bouton des menus de l'historique (history.materials.&lt;name&gt;). */
+    public Material getHistoryMaterial(String name, Material fallback) {
+        return material("history.materials." + name, fallback);
     }
 
     public String getHistoryDateFormat() {

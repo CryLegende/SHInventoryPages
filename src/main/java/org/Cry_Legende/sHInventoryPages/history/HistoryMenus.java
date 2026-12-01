@@ -178,9 +178,9 @@ public final class HistoryMenus implements Listener {
             }
             inv.setItem(i, item(icon(reason), config.getRawMessage("history_entry_name").replace("%date%", date(record.created())), lore));
         }
-        if (menu.listPage > 0) inv.setItem(SLOT_PREVIOUS, button("history_button_previous", Material.ARROW));
-        if (menu.records.size() > PER_PAGE) inv.setItem(SLOT_NEXT, button("history_button_next", Material.ARROW));
-        inv.setItem(SLOT_INFO, item(Material.BOOK, config.getRawMessage("history_info_name").replace("%player%", menu.targetName),
+        if (menu.listPage > 0) inv.setItem(SLOT_PREVIOUS, button("history_button_previous", config.getHistoryMaterial("arrows", Material.ARROW)));
+        if (menu.records.size() > PER_PAGE) inv.setItem(SLOT_NEXT, button("history_button_next", config.getHistoryMaterial("arrows", Material.ARROW)));
+        inv.setItem(SLOT_INFO, item(config.getHistoryMaterial("info", Material.BOOK), config.getRawMessage("history_info_name").replace("%player%", menu.targetName),
             config.getRawMessageList("history_info_lore")));
     }
 
@@ -193,11 +193,11 @@ public final class HistoryMenus implements Listener {
             int display = slot < 9 ? 27 + slot : slot - 9;
             inv.setItem(display, item != null && !item.isEmpty() ? item.clone() : null);
         }
-        ItemStack filler = item(Material.GRAY_STAINED_GLASS_PANE, " ", List.of());
+        ItemStack filler = item(config.getHistoryMaterial("filler", Material.GRAY_STAINED_GLASS_PANE), " ", List.of());
         for (int slot = 36; slot < 45; slot++) inv.setItem(slot, filler);
-        inv.setItem(SLOT_BACK, button("history_button_back", Material.ARROW));
-        if (menu.shown > 0) inv.setItem(SLOT_PAGE_PREVIOUS, button("history_button_page_previous", Material.SPECTRAL_ARROW));
-        if (menu.shown < menu.pageNumbers.size() - 1) inv.setItem(SLOT_PAGE_NEXT, button("history_button_page_next", Material.SPECTRAL_ARROW));
+        inv.setItem(SLOT_BACK, button("history_button_back", config.getHistoryMaterial("arrows", Material.ARROW)));
+        if (menu.shown > 0) inv.setItem(SLOT_PAGE_PREVIOUS, button("history_button_page_previous", config.getHistoryMaterial("page_arrows", Material.SPECTRAL_ARROW)));
+        if (menu.shown < menu.pageNumbers.size() - 1) inv.setItem(SLOT_PAGE_NEXT, button("history_button_page_next", config.getHistoryMaterial("page_arrows", Material.SPECTRAL_ARROW)));
         HistoryRecord record = menu.copy.record();
         List<String> lore = new ArrayList<>();
         for (String line : config.getRawMessageList("history_page_lore")) {
@@ -207,13 +207,13 @@ public final class HistoryMenus implements Listener {
         }
         String pageName = config.getRawMessage(menu.shownPage() == record.currentPage() ? "history_page_name_worn" : "history_page_name")
             .replace("%page%", String.valueOf(menu.shownPage()));
-        inv.setItem(SLOT_INFO, item(Material.BOOK, pageName, lore));
+        inv.setItem(SLOT_INFO, item(config.getHistoryMaterial("info", Material.BOOK), pageName, lore));
         if (staff.hasPermission("shinventorypages.history.restore")) {
             List<String> restoreLore = new ArrayList<>();
             for (String line : config.getRawMessageList("history_button_restore_lore")) {
                 restoreLore.add(line.replace("%page%", String.valueOf(menu.shownPage())).replace("%player%", menu.targetName));
             }
-            inv.setItem(SLOT_RESTORE, item(Material.ENDER_CHEST, config.getRawMessage("history_button_restore"), restoreLore));
+            inv.setItem(SLOT_RESTORE, item(config.getHistoryMaterial("restore", Material.ENDER_CHEST), config.getRawMessage("history_button_restore"), restoreLore));
         }
     }
 
