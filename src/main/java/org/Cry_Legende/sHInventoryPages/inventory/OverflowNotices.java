@@ -12,13 +12,13 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Messages du débordement : objets rangés dans une autre page parce que l'inventaire porté est plein, ou laissés au
- * sol parce que toutes les pages le sont.
+ * Messages du débordement : objets rangés dans une autre page parce que l'inventaire porté est plein, mis de côté
+ * (dons) ou laissés au sol parce que toutes les pages le sont.
  *
  * <p>Une ligne dans le chat quand le débordement commence, puis la barre d'action tient le compte tant qu'il dure :
  * miner avec un inventaire plein n'écrit plus une ligne toutes les trois secondes. Le débordement est fini après
  * {@code quietTicks} sans objet rangé ni laissé au sol ; le suivant recommence par une ligne dans le chat. Les pages
- * qui deviennent toutes pleines ont leur propre ligne, une fois par débordement.</p>
+ * qui deviennent toutes pleines ont leur propre ligne, une fois par débordement, comme les premiers objets mis de côté.</p>
  *
  * <p>Les objets arrivent sur le fil du monde du joueur (ticks des mondes en parallèle) ou sur le fil principal (API) :
  * l'état d'un joueur est protégé par son propre verrou. La barre d'action part de {@link #flush()}, une tâche du fil
@@ -40,6 +40,10 @@ final class OverflowNotices {
         boolean full;
         /** Ligne « pages pleines » déjà écrite pendant ce débordement. */
         boolean fullAnnounced;
+        /** Objets mis de côté depuis le début du débordement. */
+        int aside;
+        /** Ligne « mis de côté » déjà écrite pendant ce débordement. */
+        boolean asideAnnounced;
     }
 
     private final ConfigManager config;
@@ -76,10 +80,7 @@ final class OverflowNotices {
         State s = state(uuid);
         synchronized (s) {
             chat = startsAgain(s, now);
-            if (chat) {
-                s.stored = 0;
-                s.fullAnnounced = false;
-            }
+            if (chat) restart(s);
             s.lastEvent = now;
             s.stored += amount;
             s.page = page;
@@ -99,10 +100,7 @@ final class OverflowNotices {
         boolean chat;
         State s = state(uuid);
         synchronized (s) {
-            if (startsAgain(s, now)) {
-                s.stored = 0;
-                s.fullAnnounced = false;
-            }
+            if (startsAgain(s, now)) restart(s);
             s.lastEvent = now;
             s.full = true;
             chat = !s.fullAnnounced;
@@ -110,6 +108,44 @@ final class OverflowNotices {
         }
         if (chat) MessageUtil.sendMessage(player, config.getMessage("all_pages_full"));
         if (actionBar) pendingBars.add(uuid);
+    }
+
+    /** Objets donnés mis de côté : ni l'inventaire porté ni les pages n'avaient de place. */
+    void setAside(Player player, int amount) {
+        if (amount <= 0) return;
+        UUID uuid = player.getUniqueId();
+        int now = Bukkit.getCurrentTick();
+        boolean chat;
+        State s = state(uuid);
+        synchronized (s) {
+            if (startsAgain(s, now)) restart(s);
+            s.lastEvent = now;
+            s.aside += amount;
+            s.full = false;
+            chat = !s.asideAnnounced;
+            s.asideAnnounced = true;
+        }
+        if (chat) MessageUtil.sendMessage(player, config.getMessage("items_set_aside", "%amount%", String.valueOf(amount)));
+        if (actionBar) pendingBars.add(uuid);
+    }
+
+    /** Objets mis de côté livrés : le prochain objet mis de côté a de nouveau sa ligne dans le chat. */
+    void asideDelivered(UUID uuid) {
+        State s = states.get(uuid);
+        if (s == null) return;
+        synchronized (s) {
+            s.aside = 0;
+            s.asideAnnounced = false;
+        }
+        pendingBars.remove(uuid);
+    }
+
+    /** Début d'un nouveau débordement : comptes remis à zéro, lignes du chat de nouveau permises. */
+    private static void restart(State s) {
+        s.stored = 0;
+        s.aside = 0;
+        s.fullAnnounced = false;
+        s.asideAnnounced = false;
     }
 
     /** Barres d'action en attente : fil principal, tâche périodique. */
@@ -126,6 +162,8 @@ final class OverflowNotices {
             synchronized (s) {
                 text = s.full
                     ? config.getMessage("all_pages_full_action_bar")
+                    : s.aside > 0
+                    ? config.getMessage("set_aside_action_bar", "%amount%", String.valueOf(s.aside))
                     : config.getMessage("overflow_action_bar",
                         "%amount%", String.valueOf(s.stored), "%page%", String.valueOf(s.page));
             }

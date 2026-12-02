@@ -27,7 +27,7 @@ import java.util.logging.Level;
 
 /**
  * /shinventorypages reload | saveall | info &lt;joueur&gt; | recover &lt;fichier&gt; [force] | history &lt;joueur&gt; |
- * pages &lt;add|remove|set|show&gt; &lt;joueur&gt; [nombre]. Chaque sous-commande d'administration a sa permission
+ * pages &lt;add|remove|set|show&gt; &lt;joueur&gt; [nombre] | aside &lt;joueur&gt;. Chaque sous-commande d'administration a sa permission
  * shinventorypages.admin.&lt;nom&gt; ; l'historique a la sienne, shinventorypages.history.
  */
 public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
@@ -39,8 +39,11 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         "info", "shinventorypages.admin.info",
         "recover", "shinventorypages.admin.recover",
         "pages", "shinventorypages.admin.pages",
+        "aside", "shinventorypages.admin.aside",
         "history", "shinventorypages.history");
-    private static final List<String> SUBCOMMANDS = List.of("reload", "saveall", "info", "recover", "pages", "history");
+    private static final List<String> SUBCOMMANDS = List.of("reload", "saveall", "info", "recover", "pages", "aside", "history");
+    /** Piles affichées au plus par /shinventorypages aside. */
+    private static final int ASIDE_LINES = 20;
     private static final List<String> PAGE_ACTIONS = List.of("add", "remove", "set", "show");
 
     private final SHInventoryPages plugin;
@@ -104,6 +107,7 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
             }
             case "info" -> info(sender, allowed, args);
             case "pages" -> pages(sender, args);
+            case "aside" -> aside(sender, allowed, args);
             case "recover" -> {
                 if (args.length < 2) {
                     usage(sender, allowed);
@@ -114,6 +118,48 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
             default -> history(sender, allowed, args);
         }
         return true;
+    }
+
+    /**
+     * /shinventorypages aside &lt;joueur&gt; : objets donnés au joueur qui attendent une place libre (inventaire et pages
+     * pleins), connecté ou non (déjà venu sur ce serveur).
+     */
+    private void aside(CommandSender sender, List<String> allowed, String[] args) {
+        if (args.length < 2) {
+            usage(sender, allowed);
+            return;
+        }
+        Player online = Bukkit.getPlayerExact(args[1]);
+        // Jamais de recherche chez Mojang depuis le thread principal : seuls les joueurs déjà venus sont connus
+        OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
+        if (target == null) {
+            MessageUtil.sendMessage(sender, config.getMessage("aside_unknown_player", "%player%", args[1]));
+            return;
+        }
+        String name = target.getName() != null ? target.getName() : args[1];
+        plugin.getInventoryManager().readAside(target.getUniqueId()).whenComplete((items, error) -> {
+            if (error != null) {
+                plugin.getLogger().log(Level.SEVERE, "Lecture des objets mis de côté de " + name + " échouée", error);
+                MessageUtil.sendMessage(sender, config.getMessage("aside_failed", "%player%", name));
+                return;
+            }
+            if (items.isEmpty()) {
+                MessageUtil.sendMessage(sender, config.getMessage("aside_none", "%player%", name));
+                return;
+            }
+            int total = 0;
+            for (ItemStack item : items) total += item.getAmount();
+            MessageUtil.sendMessage(sender, config.getMessage("aside_header", "%player%", name,
+                "%amount%", String.valueOf(total), "%stacks%", String.valueOf(items.size())));
+            for (int i = 0; i < items.size() && i < ASIDE_LINES; i++) {
+                ItemStack item = items.get(i);
+                MessageUtil.sendMessage(sender, config.getMessage("aside_line", "%amount%", String.valueOf(item.getAmount())),
+                    "%item%", item.effectiveName());
+            }
+            if (items.size() > ASIDE_LINES) {
+                MessageUtil.sendMessage(sender, config.getMessage("aside_more", "%stacks%", String.valueOf(items.size() - ASIDE_LINES)));
+            }
+        });
     }
 
     /** /shinventorypages history <joueur> : copies de toutes les pages du joueur, connecté ou non. */
@@ -256,7 +302,7 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         }
         String sub = args[0].toLowerCase(Locale.ROOT);
         if (!allowed.contains(sub)) return List.of();
-        if (args.length == 2 && (sub.equals("history") || sub.equals("info"))) {
+        if (args.length == 2 && (sub.equals("history") || sub.equals("info") || sub.equals("aside"))) {
             return null; // noms des joueurs connectés
         }
         if (sub.equals("pages")) {

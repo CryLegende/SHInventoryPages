@@ -209,7 +209,7 @@ public final class OverflowListener implements Listener {
         Location location = entity.getLocation();
         Target target = findTarget(entity, location);
         if (target != null) {
-            manager.captureSpawnedItem(target.player(), event, target.needsGiftCheck() ? this::isPluginGift : null);
+            manager.captureSpawnedItem(target.player(), event, target.needsGiftCheck() ? this::giftSpawner : null);
         }
     }
 
@@ -297,21 +297,21 @@ public final class OverflowListener implements Listener {
     }
 
     /**
-     * Vrai si le code d'un autre plugin a fait apparaître l'objet (pile d'appels de l'événement en cours) et que ce
-     * plugin n'est pas déclaré comme posant des objets du monde ou des décors (overflow.ignored_plugins). Le plugin
-     * retenu est le plus proche de l'apparition dans la pile.
+     * Plugin dont le code a fait apparaître l'objet (pile d'appels de l'événement en cours), ou null si aucun ou s'il
+     * est déclaré comme posant des objets du monde ou des décors (overflow.ignored_plugins). Le plugin retenu est le
+     * plus proche de l'apparition dans la pile.
      */
-    private boolean isPluginGift() {
+    private String giftSpawner() {
         return STACK.walk(frames -> {
             String spawner = null;
             for (StackWalker.StackFrame frame : (Iterable<StackWalker.StackFrame>) frames::iterator) {
                 ClassLoader loader = frame.getDeclaringClass().getClassLoader();
                 if (loader == ownLoader || !(loader instanceof ConfiguredPluginClassLoader plugin)) continue;
                 // Classe déclarée comme mécanique du monde (sortie d'un générateur...) : jamais un don
-                if (manager.isIgnoredClass(frame.getClassName())) return false;
+                if (manager.isIgnoredClass(frame.getClassName())) return null;
                 if (spawner == null) spawner = plugin.getConfiguration().getName();
             }
-            return spawner != null && !manager.isIgnoredPlugin(spawner);
+            return spawner != null && !manager.isIgnoredPlugin(spawner) ? spawner : null;
         });
     }
 }

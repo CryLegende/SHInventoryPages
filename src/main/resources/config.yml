@@ -3,8 +3,9 @@
 #----------------------------------------------------#
 # Pages d'inventaire supplémentaires par joueur (pages de base, plus les pages obtenues par
 # /shinventorypages pages add), rangées en base de données ; débordement des objets donnés à un joueur à inventaire plein vers ses autres pages ; ramassage
-# vers les autres pages quand l'inventaire porté est plein ; historique de toutes les pages pour le staff ; menu des
-# pages du joueur (page portée en un clic, icône, nom et réserve de chaque page).
+# vers les autres pages quand l'inventaire porté est plein ; objets donnés mis de côté quand l'inventaire et toutes les
+# pages sont pleins, livrés tout seuls dès qu'une place se libère ; historique de toutes les pages pour le staff ; menu
+# des pages du joueur (page portée en un clic, icône, nom et réserve de chaque page).
 #
 # Sélecteur : clic droit = page suivante, clic gauche = page précédente, shift + clic = menu des pages, touche 1 à 9
 # au survol = page de ce numéro.
@@ -25,13 +26,18 @@
 #   /shinventorypages pages remove <joueur> [n]   Retire n pages obtenues (1 sans n)
 #   /shinventorypages pages set <joueur> <n>      Met le joueur à n pages au total
 #   /shinventorypages pages show <joueur>         Nombre de pages du joueur et pages obtenues
+#   /shinventorypages aside <joueur>              Objets mis de côté d'un joueur, connecté ou non
+#                                                 (shinventorypages.admin.aside)
 #   /shinventorypages history <joueur>            Copies de toutes les pages du joueur (shinventorypages.history) ;
 #                                                 avec shinventorypages.history.restore : copie d'un objet,
 #                                                 restauration d'une page
 # Permissions : shinventorypages.admin (toutes les sous-commandes d'administration), shinventorypages.admin.reload,
-#               .saveall, .info, .recover et .pages (une chacune), shinventorypages.history,
+#               .saveall, .info, .recover, .pages et .aside (une chacune), shinventorypages.history,
 #               shinventorypages.history.restore, shinventorypages.menu et shinventorypages.menu.customize
 #               (ouvertes à tous tant qu'elles ne sont pas refusées). Le nombre de pages ne dépend d'aucune permission.
+#
+# Placeholders (PlaceholderAPI) : %shinventorypages_current_page%, %shinventorypages_max_pages%,
+# %shinventorypages_aside% (objets mis de côté qui attendent une place).
 #
 # Les messages sont dans messages.yml. Tout est rechargeable par /shinventorypages reload, sauf les sections database et reseau
 # (redémarrage). Un fichier invalide annule le rechargement. Couleurs : codes & et &#RRGGBB. Sons : nom (UI_BUTTON_CLICK) ou clé (minecraft:ui.button.click) ;
@@ -140,6 +146,23 @@ overflow:
   sound: "ENTITY_ITEM_PICKUP"
   sound_volume: 0.5
   sound_pitch: 1.5
+  # Objets mis de côté : un don adressé à un joueur qui ne tient ni dans son inventaire porté ni dans ses autres pages
+  # ne reste pas au sol. Il attend dans une liste du joueur (en base) et arrive tout seul dès qu'une place se libère,
+  # dans l'inventaire porté puis dans les pages. Le joueur est prévenu les deux fois (items_set_aside,
+  # set_aside_delivered). Jamais livré pendant une mort, ni dans un monde interdit ou un parcours (pages figées).
+  # Un don est adressé au joueur quand son propriétaire est fixé (/minecraft:give, objets rendus par nos plugins) ou
+  # quand un plugin de la liste plugins ci-dessous le pose à ses pieds. Le butin du monde (minage, /tpdrops, créatures)
+  # n'est jamais mis de côté : il garde les pages puis le sol.
+  set_aside:
+    enabled: true
+    # Piles au plus dans la liste d'un joueur (1000 au plus) ; au-delà, les objets restent au sol
+    max_stacks: 500
+    # Ticks entre deux livraisons (et deux écritures en base des listes qui ont changé) : 40 = 2 secondes
+    delivery_interval_ticks: 40
+    # Plugins dont un objet posé aux pieds d'un joueur, sans propriétaire, est toujours un don qui lui est adressé
+    # (reste d'un /give, d'un kit...), par leur nom
+    plugins:
+      - "Essentials"
 
 # Sélecteur de pages. %current_page% et %max_pages% sont remplacés dans le nom et la description.
 switcher_item:

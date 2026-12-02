@@ -51,6 +51,7 @@ public final class SHInventoryPages extends JavaPlugin {
     private BukkitTask historyTask;
     private BukkitTask historyPurgeTask;
     private BukkitTask noticeTask;
+    private BukkitTask asideTask;
     private PageHistory pageHistory;
     private HistoryMenus historyMenus;
     private PagesMenu pagesMenu;
@@ -227,6 +228,8 @@ public final class SHInventoryPages extends JavaPlugin {
             }
             // Facultative : sans elle, seuls les réglages des pages (icône, page réservée) manquent
             databaseManager.createSettingsTable();
+            // Facultative : sans elle, rien n'est mis de côté (les objets donnés restent au sol)
+            databaseManager.createAsideTable();
             return true;
         } catch (Exception e) {
             getLogger().log(Level.SEVERE, "Could not initialize database connection!", e);
@@ -273,6 +276,9 @@ public final class SHInventoryPages extends JavaPlugin {
         pageCountTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::refreshPendingPageCounts, 20L, 20L);
         // Barre d'action du débordement : au plus une par joueur toutes les 5 ticks, avec le dernier compte
         noticeTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::flushOverflowNotices, 5L, 5L);
+        // Objets mis de côté : livrés dès qu'une place se libère, listes changées écrites en base
+        long aside = configManager.getSetAsideDeliveryTicks();
+        asideTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::tickAside, aside, aside);
         long capture = configManager.getCaptureInterval() * 20L;
         if (capture > 0) {
             captureTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::captureAllLive, capture, capture);
@@ -294,7 +300,9 @@ public final class SHInventoryPages extends JavaPlugin {
         if (historyTask != null) historyTask.cancel();
         if (historyPurgeTask != null) historyPurgeTask.cancel();
         if (noticeTask != null) noticeTask.cancel();
+        if (asideTask != null) asideTask.cancel();
         noticeTask = null;
+        asideTask = null;
         autoSaveTask = null;
         pageCountTask = null;
         captureTask = null;

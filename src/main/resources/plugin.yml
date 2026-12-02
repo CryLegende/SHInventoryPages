@@ -41,6 +41,7 @@ permissions:
       shinventorypages.admin.info: true
       shinventorypages.admin.recover: true
       shinventorypages.admin.pages: true
+      shinventorypages.admin.aside: true
   shinventorypages.admin.reload:
     description: Reloads config.yml and messages.yml (/shinventorypages reload).
     default: false
@@ -55,6 +56,9 @@ permissions:
     default: false
   shinventorypages.admin.pages:
     description: Gives, removes or sets the pages a player obtained (/shinventorypages pages).
+    default: false
+  shinventorypages.admin.aside:
+    description: Lists the items set aside for a player, waiting for free room (/shinventorypages aside).
     default: false
   shinventorypages.history:
     description: Opens the page history of a player (/shinventorypages history <player>).

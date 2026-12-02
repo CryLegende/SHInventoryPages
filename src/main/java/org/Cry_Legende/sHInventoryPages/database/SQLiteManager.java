@@ -91,6 +91,18 @@ public class SQLiteManager extends SqlDatabase {
             + "ON CONFLICT(uuid) DO UPDATE SET extra_pages = excluded.extra_pages, updated = excluded.updated";
     }
 
+    @Override
+    protected String createAsideTableSql() {
+        return "CREATE TABLE IF NOT EXISTS shinventorypages_aside ("
+            + "uuid VARCHAR(36) PRIMARY KEY, items TEXT NOT NULL, updated BIGINT NOT NULL);";
+    }
+
+    @Override
+    protected String upsertAsideSql() {
+        return "INSERT INTO shinventorypages_aside (uuid, items, updated) VALUES (?, ?, ?) "
+            + "ON CONFLICT(uuid) DO UPDATE SET items = excluded.items, updated = excluded.updated";
+    }
+
     /** Une seule connexion, utilisée sous verrou : la transaction suffit. */
     @Override
     protected String lockRowSuffix() {

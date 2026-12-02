@@ -42,6 +42,14 @@ extra_pages_unchanged: "&7&l« &e&lSH &8&l» &e%player% &7a toujours &e%total% &
 extra_pages_show: "&7&l« &e&lSH &8&l» &e%player% &7a &e%total% &7page(s), dont &e%extra% &7obtenue(s) (plafond &e%max%&7)."
 extra_pages_failed: "&7&l« &c&lSH &8&l» &7Pages de &c%player% &7non modifiées. &cVérifiez la console&7."
 
+# /shinventorypages aside <joueur> (%player%, %amount% = objets, %stacks% = piles, %item% = nom de l'objet)
+aside_unknown_player: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est jamais venu sur ce serveur."
+aside_none: "&7&l« &e&lSH &8&l» &e%player% &7n'a aucun objet mis de côté."
+aside_header: "&7&l« &e&lSH &8&l» &e%player% &7a &e%amount% &7objet(s) mis de côté, en &e%stacks% &7pile(s)."
+aside_line: "&8 - &e%amount%x &7%item%"
+aside_more: "&8 - &7et &e%stacks% &7autre(s) pile(s)"
+aside_failed: "&7&l« &c&lSH &8&l» &7Objets mis de côté de &c%player% &7illisibles. &cVérifiez la console&7."
+
 # Inventaire
 cant_switch_here: "&7&l« &c&lSH &8&l» &7Vous ne pouvez pas changer de page d'inventaire dans cette zone."
 cant_drop_switcher: "&7&l« &c&lSH &8&l» &7Vous ne pouvez pas jeter l'objet de changement de page !"
@@ -54,6 +62,16 @@ overflow_action_bar: "&7Inventaire plein &8» &e+%amount% &7rangé(s) en page &e
 # Toutes les pages pleines : des objets restent au sol (chat une fois par débordement, puis barre d'action)
 all_pages_full: "&7&l« &c&lSH &8&l» &7Toutes vos pages d'inventaire sont &cpleines&7, les objets restent au sol."
 all_pages_full_action_bar: "&cInventaire et pages pleins &8» &7les objets restent au sol"
+# Objets donnés mis de côté (inventaire et pages pleins) : une ligne dans le chat au premier de la série (%amount% =
+# objets de ce premier don), puis la barre d'action compte tous ceux de la série (%amount%)
+items_set_aside: "&7&l« &6&lSH &8&l» &7Votre inventaire est plein, vos objets sont &6mis de côté&7. Ils arriveront tout seuls dès qu'une place se libère."
+set_aside_action_bar: "&7Inventaire plein &8» &6+%amount% &7mis de côté"
+# Livraison des objets mis de côté (%amount% = objets arrivés, %where% = une des trois lignes suivantes, %page% =
+# première page qui en a reçu)
+set_aside_delivered: "&7&l« &a&lSH &8&l» &7Vos objets mis de côté sont arrivés %where% &8(&a+%amount%&8)&7."
+set_aside_where_inventory: "dans votre inventaire"
+set_aside_where_page: "en &apage %page%"
+set_aside_where_both: "dans votre inventaire et en &apage %page%"
 # Pages obtenues (%amount% = pages en plus, %max_pages% = total)
 pages_obtained: "&7&l« &a&lSH &8&l» &7Nouvelle page d'inventaire débloquée : &a%max_pages% &7pages au total."
 pages_obtained_many: "&7&l« &a&lSH &8&l» &a%amount% &7nouvelles pages d'inventaire débloquées : &a%max_pages% &7pages au total."

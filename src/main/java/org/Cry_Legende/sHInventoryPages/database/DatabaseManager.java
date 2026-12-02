@@ -96,6 +96,29 @@ public interface DatabaseManager {
     /** Écrit les réglages d'une page ; une page sans réglage n'a pas de ligne. */
     void savePageSettings(UUID uuid, int page, PageSettingsRow row) throws Exception;
 
+    // ------------------------------------------------------------------ objets mis de côté
+
+    /**
+     * Crée la table des objets mis de côté si elle n'existe pas. Faux si elle est introuvable et impossible à créer :
+     * rien n'est alors mis de côté (les objets restent au sol comme avant), le reste du plugin n'en dépend pas.
+     */
+    boolean createAsideTable();
+
+    /**
+     * Objets mis de côté lus par le dernier chargement du joueur (repris une seule fois) : liste vide s'il n'en a aucun,
+     * null si la table manque ou si la ligne est illisible (rien ne doit alors être mis de côté ni écrit pour lui).
+     */
+    List<org.bukkit.inventory.ItemStack> takeAside(UUID uuid);
+
+    /** Objets mis de côté d'un joueur, chargé ou non : lecture directe en base (vide s'il n'en a aucun). */
+    List<org.bukkit.inventory.ItemStack> readAside(UUID uuid) throws Exception;
+
+    /**
+     * Écrit les objets mis de côté d'un joueur ; une liste vide supprime sa ligne. En mode réseau, refusée
+     * ({@link SessionSupersededException}) si un autre serveur a repris le joueur depuis la session {@code epoch}.
+     */
+    void saveAside(UUID uuid, List<org.bukkit.inventory.ItemStack> items, long epoch) throws Exception;
+
     // ------------------------------------------------------------------ historique des pages
 
     /** Crée la table de l'historique si elle n'existe pas. */

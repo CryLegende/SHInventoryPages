@@ -108,6 +108,22 @@ public class MySQLManager extends SqlDatabase {
     }
 
     @Override
+    protected String createAsideTableSql() {
+        return "CREATE TABLE IF NOT EXISTS `shinventorypages_aside` ("
+            + "`uuid` VARCHAR(36) NOT NULL,"
+            + "`items` MEDIUMTEXT NOT NULL,"
+            + "`updated` BIGINT NOT NULL,"
+            + "PRIMARY KEY(`uuid`)"
+            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;";
+    }
+
+    @Override
+    protected String upsertAsideSql() {
+        return "INSERT INTO shinventorypages_aside (uuid, items, updated) VALUES (?, ?, ?) "
+            + "ON DUPLICATE KEY UPDATE items = VALUES(items), updated = VALUES(updated)";
+    }
+
+    @Override
     protected String lockRowSuffix() {
         return " FOR UPDATE";
     }

@@ -55,6 +55,10 @@ public abstract class SqlDatabase implements DatabaseManager {
     private final Map<UUID, Integer> loadedExtraPages = new ConcurrentHashMap<>();
     /** La table des réglages de pages existe : sinon ils ne sont ni lus ni écrits. */
     private volatile boolean settingsTable;
+    /** Objets mis de côté lus par le dernier chargement de chaque joueur (null : illisibles), repris une seule fois. */
+    private final Map<UUID, java.util.Optional<List<ItemStack>>> loadedAside = new ConcurrentHashMap<>();
+    /** La table des objets mis de côté existe : sinon rien n'est mis de côté. */
+    private volatile boolean asideTable;
     /** Mode réseau (voir {@link #enableNetwork}) : base partagée par plusieurs serveurs. */
     protected volatile boolean network;
     protected volatile String serverName = "";
@@ -88,6 +92,12 @@ public abstract class SqlDatabase implements DatabaseManager {
 
     /** Insère ou remplace les pages obtenues d'un joueur : paramètres uuid, extra_pages, updated. */
     protected abstract String upsertExtraPagesSql();
+
+    /** Création de la table shinventorypages_aside, dans le dialecte de la base. */
+    protected abstract String createAsideTableSql();
+
+    /** Insère ou remplace les objets mis de côté d'un joueur : paramètres uuid, items, updated. */
+    protected abstract String upsertAsideSql();
 
     /** Fin d'une lecture qui verrouille la ligne jusqu'à la fin de la transaction (" FOR UPDATE"), ou "". */
     protected abstract String lockRowSuffix();
@@ -144,6 +154,8 @@ public abstract class SqlDatabase implements DatabaseManager {
         loadedExtraPages.put(uuid, extraPages[0]);
         // Hors de la transaction des pages : des réglages illisibles ne font jamais échouer leur chargement
         loadedSettings.put(uuid, readSettings(uuid));
+        // De même pour les objets mis de côté : illisibles, ils restent en base et rien n'est mis de côté cette session
+        loadedAside.put(uuid, java.util.Optional.ofNullable(readAsideOrNull(uuid)));
 
         if (rows.isEmpty() && currentPage[0] == null) {
             stored.put(uuid, new ConcurrentHashMap<>());
@@ -234,6 +246,7 @@ public abstract class SqlDatabase implements DatabaseManager {
     public void forget(UUID uuid) {
         stored.remove(uuid);
         storedCurrentPage.remove(uuid);
+        loadedAside.remove(uuid);
         epochs.remove(uuid);
         networkLoads.remove(uuid);
         loadedSettings.remove(uuid);
@@ -352,6 +365,88 @@ public abstract class SqlDatabase implements DatabaseManager {
             }
             return null;
         });
+    }
+
+    // ------------------------------------------------------------------ objets mis de côté
+
+    @Override
+    public boolean createAsideTable() {
+        try {
+            withConnection(connection -> {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute(createAsideTableSql());
+                }
+                return null;
+            });
+            asideTable = true;
+        } catch (SQLException e) {
+            asideTable = false;
+            plugin.getLogger().log(Level.SEVERE, "Table shinventorypages_aside introuvable et impossible à créer"
+                + " (voir sql/schema.sql) : rien n'est mis de côté, les objets restent au sol", e);
+        }
+        return asideTable;
+    }
+
+    /** Lecture au chargement : liste (vide s'il n'y a pas de ligne), ou null si la table manque ou la ligne est illisible. */
+    private List<ItemStack> readAsideOrNull(UUID uuid) {
+        if (!asideTable) return null;
+        try {
+            return readAside(uuid);
+        } catch (Exception e) {
+            plugin.getLogger().log(Level.SEVERE, "Objets mis de côté de " + uuid + " illisibles : laissés intacts en base,"
+                + " rien n'est mis de côté pour ce joueur jusqu'à sa prochaine connexion", e);
+            return null;
+        }
+    }
+
+    @Override
+    public List<ItemStack> takeAside(UUID uuid) {
+        java.util.Optional<List<ItemStack>> read = loadedAside.remove(uuid);
+        return read == null ? null : read.orElse(null);
+    }
+
+    @Override
+    public List<ItemStack> readAside(UUID uuid) throws Exception {
+        if (!asideTable) return List.of();
+        String data = withConnection(connection -> {
+            try (PreparedStatement ps = connection.prepareStatement("SELECT items FROM shinventorypages_aside WHERE uuid = ?")) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() ? rs.getString(1) : null;
+                }
+            }
+        });
+        if (data == null || data.isEmpty()) return List.of();
+        List<ItemStack> items = new ArrayList<>();
+        for (ItemStack item : ItemCodec.decodePage(data, 0)) {
+            if (item != null && !item.isEmpty()) items.add(item);
+        }
+        return items;
+    }
+
+    @Override
+    public void saveAside(UUID uuid, List<ItemStack> items, long epoch) throws Exception {
+        if (!asideTable) throw new SQLException("table shinventorypages_aside indisponible");
+        // Encodage hors connexion
+        String encoded = items.isEmpty() ? null : ItemCodec.encodePage(items.toArray(ItemStack[]::new), plugin.getLogger());
+        withConnection(connection -> inTransaction(connection, () -> {
+            // Mode réseau : jamais par-dessus la liste d'un serveur qui a repris le joueur depuis
+            if (network) verifySession(connection, uuid, epoch);
+            if (encoded == null) {
+                try (PreparedStatement ps = connection.prepareStatement("DELETE FROM shinventorypages_aside WHERE uuid = ?")) {
+                    ps.setString(1, uuid.toString());
+                    ps.executeUpdate();
+                }
+                return null;
+            }
+            try (PreparedStatement ps = connection.prepareStatement(upsertAsideSql())) {
+                ps.setString(1, uuid.toString());
+                ps.setString(2, encoded);
+                ps.setLong(3, System.currentTimeMillis());
+                ps.executeUpdate();
+            }
+            return null;
+        }));
     }
 
     // ------------------------------------------------------------------ mode réseau

@@ -319,6 +319,26 @@ public class PlayerInventoryData {
         return isStorable(pageNumber) && !reservedPages.contains(pageNumber);
     }
 
+    /**
+     * Vrai s'il reste un emplacement vide sur une page où le rangement automatique peut poser un objet (ni la courante,
+     * ni illisible, ni réservée) ; sinon les piles incomplètes de ces pages vont dans {@code partials} (au plus
+     * {@code maxPartials}).
+     */
+    boolean scanStoredRoom(int reservedSlot, List<ItemStack> partials, int maxPartials) {
+        for (int n = 1; n <= maxPages; n++) {
+            if (!isFillable(n)) continue;
+            ItemStack[] page = pages.get(n);
+            if (page == null) return true;
+            for (int i = 0; i < page.length; i++) {
+                if (i == reservedSlot) continue;
+                ItemStack slot = page[i];
+                if (slot == null || slot.isEmpty()) return true;
+                if (slot.getAmount() < SlotFiller.stackLimit(slot) && partials.size() < maxPartials) partials.add(slot);
+            }
+        }
+        return false;
+    }
+
     /** Place libre pour {@code template} sur les pages accessibles autres que la courante, pages réservées exclues. */
     int storedCapacity(ItemStack template, int reservedSlot) {
         int free = 0;

@@ -269,6 +269,26 @@ public class ConfigManager {
         return config.getBoolean("overflow.notice_action_bar", true);
     }
 
+    /** Dons sans place (inventaire porté et pages pleins) mis de côté au lieu de rester au sol. */
+    public boolean isSetAsideEnabled() {
+        return config.getBoolean("overflow.set_aside.enabled", true);
+    }
+
+    /** Piles au plus dans les objets mis de côté d'un joueur (1000 au plus). */
+    public int getSetAsideMaxStacks() {
+        return Math.max(1, Math.min(1000, config.getInt("overflow.set_aside.max_stacks", 500)));
+    }
+
+    /** Ticks entre deux livraisons des objets mis de côté (et l'écriture en base des listes changées). */
+    public int getSetAsideDeliveryTicks() {
+        return Math.max(1, config.getInt("overflow.set_aside.delivery_interval_ticks", 40));
+    }
+
+    /** Plugins dont un objet posé aux pieds d'un joueur, sans propriétaire, est un don qui lui est adressé. */
+    public List<String> getSetAsidePlugins() {
+        return config.getStringList("overflow.set_aside.plugins");
+    }
+
     public Sound getOverflowSound() {
         return getSound("overflow.sound", "ENTITY_ITEM_PICKUP");
     }

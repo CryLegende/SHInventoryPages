@@ -48,3 +48,12 @@ CREATE TABLE IF NOT EXISTS shinventorypages_extra_pages (
     updated     BIGINT      NOT NULL,           -- millisecondes depuis 1970
     PRIMARY KEY (uuid)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Objets donnés à un joueur qui n'ont trouvé de place ni dans son inventaire porté ni dans ses autres pages : ils
+-- attendent ici et arrivent tout seuls dès qu'une place se libère. Un joueur sans ligne n'a rien en attente.
+CREATE TABLE IF NOT EXISTS shinventorypages_aside (
+    uuid        VARCHAR(36) NOT NULL,
+    items       MEDIUMTEXT  NOT NULL,           -- piles en attente, dans l'ordre d'arrivée (SHIP2 : Base64)
+    updated     BIGINT      NOT NULL,           -- millisecondes depuis 1970
+    PRIMARY KEY (uuid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

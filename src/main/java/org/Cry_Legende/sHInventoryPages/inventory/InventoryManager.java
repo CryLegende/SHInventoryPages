@@ -131,6 +131,12 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     private float overflowVolume;
     private float overflowPitch;
     private final OverflowNotices notices;
+    /** Objets donnés qui n'ont trouvé de place nulle part : ils attendent une place libre (overflow.set_aside). */
+    private final AsideItems aside = new AsideItems();
+    private volatile boolean asideEnabled;
+    private volatile int asideMaxStacks;
+    /** Plugins dont un objet posé aux pieds d'un joueur, sans propriétaire, lui est adressé (overflow.set_aside.plugins). */
+    private volatile Set<String> asidePlugins = Set.of();
     private int reservationTicks;
     private long deferredSaveTicks;
     private long endOfSessionRetryMillis;
@@ -314,6 +320,11 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
         this.ignoredPlugins = Set.copyOf(ignored);
         this.ignoredClasses = List.copyOf(classes);
+        this.asideEnabled = config.isSetAsideEnabled();
+        this.asideMaxStacks = config.getSetAsideMaxStacks();
+        Set<String> givers = new HashSet<>();
+        for (String entry : config.getSetAsidePlugins()) givers.add(entry.toLowerCase(java.util.Locale.ROOT));
+        this.asidePlugins = Set.copyOf(givers);
     }
 
     public double getFeetRadius() {
@@ -452,7 +463,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             // Pages obtenues reprises dans la même opération que la lecture : rien ne peut les oublier entre-temps
             DatabaseManager db = plugin.getDatabaseManager();
             PlayerInventoryData pages = db.load(uuid, maxPossible);
-            return new Loaded(pages, db.takeExtraPages(uuid));
+            return new Loaded(pages, db.takeExtraPages(uuid), db.takeAside(uuid));
         })
             .whenCompleteAsync((loaded, error) -> {
                 if (!isCurrentLoad(player, token)) {
@@ -463,7 +474,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 if (error == null) {
                     loadTokens.remove(uuid, token);
                     try {
-                        applyLoadedData(player, loaded.pages(), loaded.extraPages(), livePage);
+                        applyLoadedData(player, loaded.pages(), loaded.extraPages(), loaded.aside(), livePage);
                     } catch (RuntimeException e) {
                         // État incertain : rien n'est gardé en cache (donc rien n'est sauvegardé) et le joueur
                         // est déconnecté ; la base et l'inventaire enregistré par Minecraft restent intacts
@@ -494,12 +505,18 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         });
     }
 
-    /** Lecture d'un chargement : pages enregistrées (null s'il n'en a aucune) et pages obtenues. */
-    private record Loaded(PlayerInventoryData pages, int extraPages) {
+    /**
+     * Lecture d'un chargement : pages enregistrées (null s'il n'en a aucune), pages obtenues et objets mis de côté (null
+     * s'ils sont illisibles ou que leur table manque).
+     */
+    private record Loaded(PlayerInventoryData pages, int extraPages, List<ItemStack> aside) {
     }
 
-    private void applyLoadedData(Player player, PlayerInventoryData loaded, int extraPages, Integer livePage) {
+    private void applyLoadedData(Player player, PlayerInventoryData loaded, int extraPages, List<ItemStack> storedAside,
+                                 Integer livePage) {
         UUID uuid = player.getUniqueId();
+        // Avant tout rangement : les objets rendus au chargement peuvent déjà avoir à être mis de côté
+        if (storedAside != null) loadAside(player, storedAside);
         int maxPages = pagesFor(extraPages);
         PlayerInventoryData data = loaded != null ? loaded : new PlayerInventoryData(uuid, maxPages);
         data.setExtraPages(extraPages);
@@ -537,7 +554,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         boolean leftHidden = data.isCurrentPageHidden() && pagesOpen(player);
         if (leftHidden) leftovers.addAll(leaveHiddenPage(player, data));
         updateSwitcherItem(player);
-        storeOrDrop(player, leftovers, "objets rendus au chargement");
+        storeOrKeep(player, leftovers, "objets rendus au chargement");
         recordHistory(data, PageHistory.Reason.JOIN);
         // Changement forcé de page : fichier joueur et base ensemble
         if (leftHidden) alignedSave(player, data);
@@ -663,11 +680,19 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         pickupBackoff.remove(uuid);
         pendingPageCounts.remove(uuid);
         if (data == null) {
-            // Chargement échoué ou pas encore fini : surtout ne rien écrire par-dessus la base
+            // Chargement échoué ou pas encore fini : surtout ne rien écrire par-dessus la base (une copie de secours
+            // reprise reste sur disque tant qu'aucune écriture ne l'a couverte)
+            aside.discard(uuid);
+            asideFullWarned.remove(uuid);
             forgetIfInactive(uuid);
             recordDeparture(uuid, CompletableFuture.completedFuture(null));
             return;
         }
+        // Objets mis de côté : la liste quitte la mémoire, sa dernière version passe dans la file avant les pages de fin de
+        // session ; la prochaine lecture (même file) la verra, et le départ attendu par un autre serveur la couvre
+        AsideItems.Pending last = aside.remove(uuid);
+        if (last != null) queueAsideWrite(last);
+        asideFullWarned.remove(uuid);
         recordDeparture(uuid, saveSnapshot(data, true));
     }
 
@@ -723,6 +748,9 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         PlayerInventoryData data = cache.get(uuid);
         if (data == null) return CompletableFuture.completedFuture(null);
         captureLive(player, data);
+        // Objets mis de côté dans la file avant les pages : le futur de départ les couvre aussi
+        asideRetry.remove(uuid);
+        flushAside(Set.of(uuid));
         return submitSave(data, false, true).future();
     }
 
@@ -766,7 +794,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
         data.setPage(data.getCurrentPage(), readLive(inv));
         if (excess != null) {
-            storeOrDrop(player, excess, "pile au-delà de sa taille corrigée dans l'inventaire");
+            storeOrKeep(player, excess, "pile au-delà de sa taille corrigée dans l'inventaire");
             data.setPage(data.getCurrentPage(), readLive(inv));
         }
         if (needsSwitcher && !beingSwitched && !player.isDead()) updateSwitcherItem(player);
@@ -804,7 +832,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (!lost.isEmpty()) {
             Player online = Bukkit.getPlayer(uuid);
             if (online != null && cache.get(uuid) == data) {
-                storeOrDrop(online, lost, "excédent de pile avant sauvegarde");
+                storeOrKeep(online, lost, "excédent de pile avant sauvegarde");
             } else {
                 for (ItemStack item : lost) {
                     plugin.getLogger().severe("Plus de place pour un excédent de pile de " + uuid + " : "
@@ -1254,6 +1282,20 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 dumpedCount++;
             }
         }
+        // Objets mis de côté : dernières versions dans la file, attendues au moins quelques secondes même si les pages ont
+        // pris tout le délai ; une liste dont la dernière version n'est pas confirmée en base part sur disque (une
+        // écriture qui la couvre et finit plus tard retire la copie)
+        asideRetry.clear();
+        flushAside(null);
+        long asideDeadline = Math.max(deadline, System.currentTimeMillis() + 5000L);
+        for (CompletableFuture<Void> write : new ArrayList<>(asideWrites.values())) {
+            try {
+                write.get(Math.max(0, asideDeadline - System.currentTimeMillis()), TimeUnit.MILLISECONDS);
+            } catch (Exception ignored) {
+                // Déjà dans la console ; la liste part sur disque juste après
+            }
+        }
+        for (AsideItems.Pending unwritten : aside.unconfirmed()) writeAsideFile(unwritten, false);
         // Le plugin est arrêté (plus de tâche planifiée) : toutes les validations restantes sont traitées ici, celles
         // de l'arrêt comme celles arrivées juste avant, fichiers de secours couverts compris
         registerDumps();
@@ -1368,7 +1410,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         } finally {
             switching.remove(uuid);
         }
-        storeOrDrop(player, leftovers, "objets déplacés au changement de page");
+        storeOrKeep(player, leftovers, "objets déplacés au changement de page");
         // Base et fichier du joueur écrits ensemble, tout de suite (au plus une fois par seconde, le reste regroupé) :
         // un arrêt brutal, ou un enregistrement du fichier joueur par le serveur juste après, ne peut plus opposer
         // une page déjà écrite en base à un inventaire porté d'un autre moment (objet présent deux fois)
@@ -1556,16 +1598,25 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         return new Placement(live, stored, firstPage);
     }
 
-    /** Range des objets rendus par le plugin lui-même ; ce qui ne trouve aucune place tombe aux pieds du joueur. */
-    private void storeOrDrop(Player player, Collection<ItemStack> items, String reason) {
+    /**
+     * Range des objets rendus par le plugin lui-même ; ce qui ne trouve aucune place est mis de côté, et ne tombe aux
+     * pieds du joueur que si sa liste d'objets mis de côté est pleine ou illisible.
+     */
+    private void storeOrKeep(Player player, Collection<ItemStack> items, String reason) {
         if (items.isEmpty()) return;
         int total = 0;
+        int kept = 0;
         int dropped = 0;
         for (ItemStack item : items) {
             if (item == null || item.isEmpty()) continue;
             total += item.getAmount();
             Placement placement = place(player, item, item.getAmount(), Integer.MAX_VALUE);
             int left = item.getAmount() - placement.total();
+            if (left > 0) {
+                int aside = keepAside(player, item, left);
+                kept += aside;
+                left -= aside;
+            }
             if (left > 0) {
                 ItemStack rest = item.clone();
                 rest.setAmount(left);
@@ -1575,6 +1626,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
         if (total > 0) {
             plugin.getLogger().warning(reason + " (" + player.getName() + ") : " + total + " objet(s) rangé(s)"
+                + (kept > 0 ? ", dont " + kept + " mis de côté" : "")
                 + (dropped > 0 ? ", dont " + dropped + " posé(s) au sol faute de place" : ""));
         }
     }
@@ -1609,7 +1661,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
      * avant WildStacker (HIGHEST) : l'empileur ne lit la quantité qu'après, et n'empile que le reste. Décider plus
      * tard (fin de tick) dupliquait : WildStacker avait déjà fusionné les piles dans sa propre réserve.
      */
-    public void captureSpawnedItem(Player player, ItemSpawnEvent event, java.util.function.BooleanSupplier isGift) {
+    public void captureSpawnedItem(Player player, ItemSpawnEvent event, java.util.function.Supplier<String> giver) {
         Item entity = event.getEntity();
         ItemStack stack = entity.getItemStack();
         int amount = stack.getAmount();
@@ -1620,10 +1672,20 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             return;
         }
         // Vérification la plus coûteuse (pile d'appels) seulement quand il faut vraiment ranger
-        if (isGift != null && !isGift.getAsBoolean()) return;
+        String from = null;
+        if (giver != null) {
+            from = giver.get();
+            if (from == null) return;
+        }
+        // Adressé au joueur : propriétaire fixé (/give, objet rendu par un plugin), ou posé à ses pieds par un plugin
+        // de overflow.set_aside.plugins. Le reste d'un don adressé est mis de côté plutôt que laissé au sol.
+        boolean addressed = player.getUniqueId().equals(entity.getOwner())
+            || (from != null && asidePlugins.contains(from.toLowerCase(java.util.Locale.ROOT)));
         Placement placement = place(player, stack, amount, room);
         int left = amount - placement.total();
-        if (placement.total() > 0) {
+        int kept = left > 0 && addressed ? keepAside(player, stack, left) : 0;
+        left -= kept;
+        if (placement.total() > 0 || kept > 0) {
             if (left == 0) {
                 event.setCancelled(true);
             } else {
@@ -1631,11 +1693,299 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 rest.setAmount(left);
                 entity.setItemStack(rest);
             }
-            playSound(player, overflowSound, overflowVolume, overflowPitch);
+            if (placement.total() > 0) playSound(player, overflowSound, overflowVolume, overflowPitch);
         }
         if (placement.stored() > 0) notices.stored(player, placement.stored(), placement.firstPage());
         PlayerInventoryData data = cache.get(player.getUniqueId());
         if (left > 0 && data != null && data.getMaxPages() > 1) notices.full(player);
+    }
+
+    // =========================================================================
+    //  OBJETS MIS DE CÔTÉ : dons sans place, livrés dès qu'une place se libère
+    // =========================================================================
+
+    /** Piles essayées au plus par joueur à chaque livraison : une longue liste ne pèse jamais sur un seul tick. */
+    private static final int ASIDE_STACKS_PER_DELIVERY = 64;
+    /** Piles incomplètes du joueur retenues pour trouver les objets mis de côté qui peuvent les compléter. */
+    private static final int ASIDE_PARTIAL_TEMPLATES = 36;
+
+    /** Joueurs dont la liste pleine est déjà signalée dans la console (jusqu'à leur prochaine livraison). */
+    private final Set<UUID> asideFullWarned = ConcurrentHashMap.newKeySet();
+    /**
+     * Copies de secours sur disque (unsaved/aside/&lt;uuid&gt;.yml) écrites ou reprises pendant ce démarrage, et la
+     * version qu'elles contiennent : une copie est retirée dès qu'une version au moins aussi récente est écrite en base.
+     */
+    private final Map<UUID, Long> asideFiles = new ConcurrentHashMap<>();
+    private final Object asideFileLock = new Object();
+    /** Dernière écriture de chaque joueur mise dans sa file (les précédentes sont passées avant) : attendue à l'arrêt. */
+    private final Map<UUID, CompletableFuture<Void>> asideWrites = new ConcurrentHashMap<>();
+    /** Joueurs dont la dernière écriture a échoué : nouvel essai à la livraison suivante seulement, pas tous les 5 ticks. */
+    private final Set<UUID> asideRetry = ConcurrentHashMap.newKeySet();
+
+    /**
+     * Met de côté au plus {@code amount} exemplaires de {@code template} pour le joueur et le prévient (une ligne dans
+     * le chat par série, puis la barre d'action).
+     *
+     * @return le nombre mis de côté : 0 si c'est coupé, si sa liste n'est pas lue ou si elle est pleine
+     */
+    private int keepAside(Player player, ItemStack template, int amount) {
+        if (!asideEnabled || amount <= 0) return 0;
+        UUID uuid = player.getUniqueId();
+        int kept = aside.add(uuid, template, amount, asideMaxStacks);
+        if (kept > 0) notices.setAside(player, kept);
+        if (kept < amount && aside.isOpen(uuid) && asideFullWarned.add(uuid)) {
+            plugin.getLogger().warning("Objets mis de côté de " + player.getName() + " : liste pleine (" + asideMaxStacks
+                + " piles), les dons suivants restent au sol (" + (amount - kept) + "x " + template.getType() + " d'abord)");
+        }
+        return kept;
+    }
+
+    /**
+     * Tâche du fil principal (overflow.set_aside.delivery_interval_ticks) : chaque joueur qui a des objets mis de côté
+     * reçoit ce qui tient maintenant dans son inventaire porté puis dans ses autres pages.
+     */
+    public void tickAside() {
+        for (UUID uuid : aside.waiting()) {
+            Player player = Bukkit.getPlayer(uuid);
+            if (player != null) deliverAside(player);
+        }
+        asideRetry.clear();
+        flushAside(null);
+    }
+
+    private void deliverAside(Player player) {
+        UUID uuid = player.getUniqueId();
+        // Mêmes règles que pour recevoir un don : jamais pendant un changement de page ou une mort, ni dans un
+        // inventaire qui appartient à un autre plugin (monde interdit, parcours, arène), il serait remplacé à la sortie
+        if (!isEligibleRecipient(player, player.getWorld())) return;
+        PlayerInventoryData data = cache.get(uuid);
+        if (data == null) return;
+        // Inventaire et pages pleins (le cas courant) : seules les piles qui peuvent compléter une pile incomplète du
+        // joueur sont essayées, jamais plus de ASIDE_STACKS_PER_DELIVERY à la fois
+        List<ItemStack> partials = new ArrayList<>();
+        boolean empty = hasEmptyRoom(player, data, partials);
+        if (!empty && partials.isEmpty()) return;
+        List<ItemStack> waiting = empty ? aside.copy(uuid, ASIDE_STACKS_PER_DELIVERY)
+            : aside.copyMatching(uuid, partials, ASIDE_STACKS_PER_DELIVERY);
+        if (waiting.isEmpty()) return;
+        int[] delivered = new int[waiting.size()];
+        int live = 0;
+        int stored = 0;
+        int firstPage = -1;
+        for (int i = 0; i < waiting.size(); i++) {
+            ItemStack stack = waiting.get(i);
+            Placement placement = place(player, stack, stack.getAmount(), Integer.MAX_VALUE);
+            delivered[i] = placement.total();
+            live += placement.live();
+            stored += placement.stored();
+            if (placement.stored() > 0 && firstPage < 0) firstPage = placement.firstPage();
+        }
+        int total = live + stored;
+        if (total <= 0) return;
+        aside.consume(uuid, waiting, delivered);
+        asideFullWarned.remove(uuid);
+        // Inventaire porté et pages écrits avant la liste raccourcie, dans la même file : un arrêt brutal entre les deux
+        // laisserait au pire un double pendant quelques millisecondes, jamais une perte
+        performAlignedSave(player, data);
+        asideRetry.remove(uuid);
+        flushAside(Set.of(uuid));
+        notices.asideDelivered(uuid);
+        playSound(player, overflowSound, overflowVolume, overflowPitch);
+        String page = String.valueOf(firstPage);
+        String where = stored == 0 ? config.getMessage("set_aside_where_inventory")
+            : live == 0 ? config.getMessage("set_aside_where_page", "%page%", page)
+            : config.getMessage("set_aside_where_both", "%page%", page);
+        MessageUtil.sendMessage(player, config.getMessage("set_aside_delivered",
+            "%amount%", String.valueOf(total), "%where%", where));
+        plugin.getLogger().info(total + " objet(s) mis de côté livré(s) à " + player.getName()
+            + (stored > 0 ? " (dont " + stored + " dans ses pages)" : ""));
+    }
+
+    /**
+     * Vrai s'il reste un emplacement vide où un objet peut arriver : inventaire porté (hors sélecteur), puis pages où
+     * le rangement automatique peut poser. Sinon, les piles incomplètes trouvées vont dans {@code partials}.
+     */
+    private boolean hasEmptyRoom(Player player, PlayerInventoryData data, List<ItemStack> partials) {
+        PlayerInventory inv = player.getInventory();
+        ItemStack[] live = inv.getStorageContents();
+        for (int i = 0; i < live.length && i < PAGE_SIZE; i++) {
+            if (i == switcherSlot) continue;
+            ItemStack slot = live[i];
+            if (slot == null || slot.isEmpty()) return true;
+            if (slot.getAmount() < SlotFiller.stackLimit(slot) && partials.size() < ASIDE_PARTIAL_TEMPLATES) partials.add(slot);
+        }
+        ItemStack offHand = inv.getItemInOffHand();
+        if (!offHand.isEmpty() && offHand.getAmount() < SlotFiller.stackLimit(offHand)
+            && partials.size() < ASIDE_PARTIAL_TEMPLATES) {
+            partials.add(offHand);
+        }
+        return pagesOpen(player) && data.scanStoredRoom(switcherSlot, partials, ASIDE_PARTIAL_TEMPLATES);
+    }
+
+    /**
+     * Met dans la file de chaque joueur concerné ({@code only}, ou tous si null) les listes qui ont changé ; celles dont
+     * la dernière écriture a échoué attendent la tâche de livraison.
+     */
+    private void flushAside(Set<UUID> only) {
+        Set<UUID> skip = asideRetry.isEmpty() ? Set.of() : Set.copyOf(asideRetry);
+        for (AsideItems.Pending pending : aside.takeChanged(only, skip)) queueAsideWrite(pending);
+    }
+
+    /**
+     * Écrit une copie de la liste dans la file du joueur. Réussie, elle retire la copie de secours qu'elle couvre ;
+     * échouée, la liste part sur disque et sera remise dans la file au tour suivant.
+     */
+    private CompletableFuture<Void> queueAsideWrite(AsideItems.Pending pending) {
+        UUID uuid = pending.uuid();
+        CompletableFuture<Void> write = queueDb(uuid, () -> {
+            plugin.getDatabaseManager().saveAside(uuid, pending.stacks(), pending.epoch());
+            return null;
+        });
+        asideWrites.put(uuid, write);
+        write.whenComplete((ignored, error) -> {
+            asideWrites.remove(uuid, write);
+            if (error == null) {
+                aside.written(pending);
+                asideWritten(pending);
+                asideRetry.remove(uuid);
+                return;
+            }
+            Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
+                ? error.getCause() : error;
+            if (cause instanceof SessionSupersededException) {
+                // Un autre serveur a repris le joueur : sa liste en base est la plus récente, jamais réécrite d'ici
+                plugin.getLogger().log(Level.SEVERE, "Objets mis de côté de " + uuid + " : session dépassée par un autre"
+                    + " serveur, liste gardée à part sur disque pour examen", cause);
+                writeAsideFile(pending, true);
+                return;
+            }
+            aside.failed(pending);
+            asideRetry.add(uuid);
+            plugin.getLogger().log(Level.SEVERE, "Objets mis de côté de " + uuid + " non écrits en base ("
+                + pending.stacks().size() + " pile(s)) : liste gardée sur disque, nouvel essai au tour suivant", cause);
+            writeAsideFile(pending, false);
+        });
+        return write;
+    }
+
+    private static File asideFolder(SHInventoryPages plugin) {
+        return new File(unsavedFolder(plugin), "aside");
+    }
+
+    private static File asideFile(SHInventoryPages plugin, UUID uuid) {
+        return new File(asideFolder(plugin), uuid + ".yml");
+    }
+
+    /** Écriture en base réussie : la copie de secours d'une version qu'elle couvre n'a plus lieu d'être. */
+    private void asideWritten(AsideItems.Pending pending) {
+        UUID uuid = pending.uuid();
+        synchronized (asideFileLock) {
+            Long onDisk = asideFiles.get(uuid);
+            if (onDisk == null || onDisk > pending.version()) return;
+            try {
+                java.nio.file.Files.deleteIfExists(asideFile(plugin, uuid).toPath());
+                asideFiles.remove(uuid);
+            } catch (java.io.IOException e) {
+                plugin.getLogger().log(Level.WARNING, "Copie de secours des objets mis de côté de " + uuid
+                    + " écrite en base mais pas retirée du disque", e);
+            }
+        }
+    }
+
+    /**
+     * Garde la liste sur disque : unsaved/aside/&lt;uuid&gt;.yml, reprise à la prochaine connexion du joueur à la
+     * place de la liste en base (jamais en plus : c'est la plus récente) ; une copie plus récente déjà sur disque est
+     * gardée. Session dépassée par un autre serveur : fichier à part, jamais repris tout seul.
+     */
+    private void writeAsideFile(AsideItems.Pending pending, boolean superseded) {
+        UUID uuid = pending.uuid();
+        synchronized (asideFileLock) {
+            File file = superseded
+                ? new File(asideFolder(plugin), uuid + "-" + pending.version() + ".superseded.yml")
+                : asideFile(plugin, uuid);
+            Long onDisk = asideFiles.get(uuid);
+            if (!superseded && onDisk != null && onDisk > pending.version()) return;
+            try {
+                YamlConfiguration yaml = new YamlConfiguration();
+                yaml.set("uuid", uuid.toString());
+                yaml.set("version", pending.version());
+                yaml.set("epoch", pending.epoch());
+                yaml.set("items", ItemCodec.encodePage(pending.stacks().toArray(ItemStack[]::new), plugin.getLogger()));
+                File folder = file.getParentFile();
+                if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("cannot create " + folder);
+                File temp = new File(folder, file.getName() + ".tmp");
+                yaml.save(temp);
+                java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                if (!superseded) asideFiles.put(uuid, pending.version());
+                plugin.getLogger().severe("Objets mis de côté de " + uuid + " gardés dans " + file.getPath());
+            } catch (Exception e) {
+                plugin.getLogger().log(Level.SEVERE, "CRITICAL: objets mis de côté de " + uuid + " ("
+                    + pending.stacks().size() + " pile(s)) ni en base ni sur disque", e);
+            }
+        }
+    }
+
+    /**
+     * Liste du joueur à son chargement : celle de la base, ou la copie de secours gardée sur disque quand une écriture
+     * n'a pas pu se faire (plus récente que la base, elle la remplace). En mode réseau, la copie n'est reprise que si
+     * aucun autre serveur n'a chargé le joueur depuis ; sinon elle est mise à part pour examen. Copie illisible : rien
+     * n'est mis de côté pour ce joueur jusqu'à sa prochaine connexion, le fichier reste tel quel.
+     */
+    private void loadAside(Player player, List<ItemStack> stored) {
+        UUID uuid = player.getUniqueId();
+        long epoch = plugin.getDatabaseManager().sessionEpoch(uuid);
+        synchronized (asideFileLock) {
+            File file = asideFile(plugin, uuid);
+            if (file.isFile()) {
+                try {
+                    YamlConfiguration yaml = new YamlConfiguration();
+                    yaml.load(file);
+                    long fileEpoch = yaml.getLong("epoch", -1L);
+                    List<ItemStack> items = new ArrayList<>();
+                    for (ItemStack item : ItemCodec.decodePage(yaml.getString("items", ""), 0)) {
+                        if (item != null && !item.isEmpty()) items.add(item);
+                    }
+                    if (epoch < 0 || (fileEpoch >= 0 && epoch == fileEpoch + 1)) {
+                        long version = aside.loaded(uuid, items, epoch, true);
+                        asideFiles.put(uuid, version);
+                        plugin.getLogger().warning("Objets mis de côté de " + player.getName() + " repris de "
+                            + file.getPath() + " (" + items.size() + " pile(s)), à la place de la liste en base");
+                        return;
+                    }
+                    String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
+                    File apart = new File(file.getParentFile(), uuid + "-" + stamp + ".superseded.yml");
+                    java.nio.file.Files.move(file.toPath(), apart.toPath());
+                    plugin.getLogger().severe("Objets mis de côté de " + player.getName() + " : la copie de secours date"
+                        + " d'avant un passage sur un autre serveur, mise à part dans " + apart.getPath() + " pour examen");
+                } catch (Exception e) {
+                    plugin.getLogger().log(Level.SEVERE, "Copie de secours des objets mis de côté de " + player.getName()
+                        + " illisible (" + file.getPath() + ", gardée telle quelle) : rien n'est mis de côté pour ce"
+                        + " joueur jusqu'à sa prochaine connexion", e);
+                    return;
+                }
+            }
+        }
+        aside.loaded(uuid, stored, epoch, false);
+    }
+
+    /** Nombre d'objets mis de côté d'un joueur chargé ici, -1 s'il n'a pas de liste lue. */
+    public int getAsideCount(UUID uuid) {
+        return aside.count(uuid);
+    }
+
+    /**
+     * Objets mis de côté d'un joueur, connecté ici ou non : la liste en mémoire si elle existe (plus récente que la
+     * base), sinon une lecture dans la file du joueur. Le futur se termine sur le fil principal.
+     */
+    public CompletableFuture<List<ItemStack>> readAside(UUID uuid) {
+        if (aside.isOpen(uuid)) return CompletableFuture.completedFuture(aside.copy(uuid, AsideItems.CODEC_LIMIT));
+        CompletableFuture<List<ItemStack>> result = new CompletableFuture<>();
+        queueDb(uuid, () -> plugin.getDatabaseManager().readAside(uuid)).whenCompleteAsync((items, error) -> {
+            if (error != null) result.completeExceptionally(error);
+            else result.complete(items);
+        }, Bukkit.getScheduler().getMainThreadExecutor(plugin));
+        return result;
     }
 
     /** Un joueur a ramassé des objets : la place qui leur était réservée est libérée. */
@@ -1736,6 +2086,8 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     /** Barres d'action du débordement en attente (tâche du fil principal). */
     public void flushOverflowNotices() {
         notices.flush();
+        // Objets mis de côté écrits peu après chaque changement : un arrêt brutal n'en perd que les derniers instants
+        flushAside(null);
     }
 
     // =========================================================================
@@ -1868,7 +2220,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         boolean realItem = displaced != null && !displaced.isEmpty() && !isSwitcherItem(displaced);
         if (realItem && !cache.containsKey(player.getUniqueId())) return;
         inv.setItem(switcherSlot, item);
-        if (realItem) storeOrDrop(player, List.of(displaced), "objet trouvé sur l'emplacement du sélecteur");
+        if (realItem) storeOrKeep(player, List.of(displaced), "objet trouvé sur l'emplacement du sélecteur");
     }
 
     /** /shinventorypages reload a changé l'emplacement du sélecteur : l'ancien est libéré, le nouveau est posé partout. */
@@ -2142,7 +2494,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         data.setMaxPages(newMax);
         List<ItemStack> leftovers = leavesWorn ? leaveHiddenPage(player, data) : new ArrayList<>();
         updateSwitcherItem(player);
-        storeOrDrop(player, leftovers, "objets déplacés au changement du nombre de pages");
+        storeOrKeep(player, leftovers, "objets déplacés au changement du nombre de pages");
         if (leavesWorn) alignedSave(player, data);
         if (newMax > oldMax) {
             int amount = newMax - oldMax;
@@ -2388,7 +2740,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             switching.remove(uuid);
             updateSwitcherItem(player);
             player.updateInventory();
-            storeOrDrop(player, displaced, "objets posés sur l'emplacement du sélecteur par " + operation);
+            storeOrKeep(player, displaced, "objets posés sur l'emplacement du sélecteur par " + operation);
             plugin.getLogger().info(operation + " : " + processed + " page(s) de " + player.getName() + " traitée(s)");
             // Pages et fichier joueur écrits ensemble, même après une erreur de l'opération : un arrêt brutal ne peut pas
             // opposer des pages déjà modifiées à un inventaire porté d'un autre moment
@@ -2473,7 +2825,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             } else {
                 data.replaceStoredPage(page, copy);
             }
-            storeOrDrop(player, displaced, "restauration de la page " + page);
+            storeOrKeep(player, displaced, "restauration de la page " + page);
             plugin.getLogger().warning("Page " + page + " de " + player.getName() + " restaurée depuis l'historique");
             alignedSave(player, data);
             result.complete(RestoreResult.DONE);

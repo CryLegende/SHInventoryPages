@@ -69,6 +69,8 @@ public class SHPlaceholders extends PlaceholderExpansion {
                 return String.valueOf(data.getCurrentPage());
             case "max_pages":
                 return String.valueOf(data.getMaxPages());
+            case "aside":
+                return String.valueOf(Math.max(0, inventoryManager.getAsideCount(onlinePlayer.getUniqueId())));
             // Add more placeholders here if needed later
             // case "some_other_value":
             //    return "value";
