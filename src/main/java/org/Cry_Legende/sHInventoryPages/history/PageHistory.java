@@ -83,9 +83,18 @@ public final class PageHistory {
         enabled = config.isHistoryEnabled() && plugin.getDatabaseManager().createHistoryTable();
     }
 
-    /** /shinventorypages reload : history.enabled relu (la table existe déjà ou est créée à ce moment). */
+    /** /shinventorypages reload : history.enabled relu (la table existe déjà ou est créée à ce moment, sur le fil de l'historique). */
     public void reload() {
-        start();
+        if (!config.isHistoryEnabled()) {
+            enabled = false;
+            return;
+        }
+        // La table se crée en base : jamais sur le thread principal ; l'historique ne s'allume qu'une fois prête
+        try {
+            executor.execute(() -> enabled = plugin.getDatabaseManager().createHistoryTable());
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            // Plugin arrêté
+        }
     }
 
     public boolean isEnabled() {
@@ -101,19 +110,43 @@ public final class PageHistory {
         if (config.getHistoryMaxCopies(reason.key()) <= 0) return;
         Capture capture;
         try {
-            capture = capture(player, data, pages, reason);
+            capture = capture0(player, data, pages, reason);
         } catch (RuntimeException e) {
             plugin.getLogger().log(Level.WARNING, "Lecture de " + player.getName() + " pour sa sauvegarde (" + reason.key() + ") échouée", e);
             return;
         }
         try {
-            executor.execute(() -> write(capture));
+            executor.execute(() -> write(capture, false));
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
             // Plugin arrêté : plus d'écriture possible
         }
     }
 
-    private static Capture capture(Player player, PlayerInventoryData data, Map<Integer, ItemStack[]> pages, Reason reason) {
+    /** Ce que porte le joueur à cet instant (à lire sur son fil, objets clonés). */
+    public Capture capture(Player player, PlayerInventoryData data, Map<Integer, ItemStack[]> pages, Reason reason) {
+        return capture0(player, data, pages, reason);
+    }
+
+    /** Empreinte du contenu d'une capture, la même que celle de la sauvegarde écrite ; encode donc les objets (restauration seulement). */
+    public String hashOf(Capture capture) throws java.io.IOException {
+        return SnapshotCodec.encode(capture, plugin.getLogger()).contentHash();
+    }
+
+    /**
+     * Écrit tout de suite une capture, quoi qu'il en soit du nombre réglé pour sa cause (au moins 1) et sans la comparer à
+     * la précédente : sauvegarde « avant une restauration ». Le résultat est faux si l'écriture a échoué.
+     */
+    public CompletableFuture<Boolean> recordNow(Capture capture) {
+        CompletableFuture<Boolean> done = new CompletableFuture<>();
+        try {
+            executor.execute(() -> done.complete(write(capture, true)));
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            done.complete(false);
+        }
+        return done;
+    }
+
+    private static Capture capture0(Player player, PlayerInventoryData data, Map<Integer, ItemStack[]> pages, Reason reason) {
         PlayerInventory inv = player.getInventory();
         ItemStack[] armor = new ItemStack[4];
         ItemStack[] worn = inv.getArmorContents();
@@ -133,7 +166,7 @@ public final class PageHistory {
         return item == null || item.isEmpty() ? null : item.clone();
     }
 
-    private void write(Capture capture) {
+    private boolean write(Capture capture, boolean forced) {
         UUID uuid = capture.uuid();
         Reason reason = capture.reason();
         try {
@@ -151,30 +184,41 @@ public final class PageHistory {
                 slots++;
                 items += item.getAmount();
             }
+            for (ItemStack item : capture.armor()) {
+                if (item == null || item.isEmpty()) continue;
+                slots++;
+                items += item.getAmount();
+            }
+            if (capture.offHand() != null && !capture.offHand().isEmpty()) {
+                slots++;
+                items += capture.offHand().getAmount();
+            }
             SnapshotData data = SnapshotCodec.encode(capture, plugin.getLogger());
             HistoryRecord record = SnapshotCodec.toRecord(capture, data, slots, items);
-            if (reason.skipDuplicate) {
+            if (reason.skipDuplicate && !forced) {
                 // Un joueur sans rien sur lui n'a rien à retrouver ; une sauvegarde identique à la précédente non plus
-                if (slots == 0 && capture.extras().xpLevel() == 0) return;
+                if (slots == 0 && capture.extras().xpLevel() == 0) return true;
                 String last = lastHash.get(uuid);
                 if (last == null) last = plugin.getDatabaseManager().lastHistoryHash(uuid);
                 if (record.hash().equals(last)) {
                     lastHash.put(uuid, record.hash());
-                    return;
+                    return true;
                 }
             }
             plugin.getDatabaseManager().insertHistory(record);
             lastHash.put(uuid, record.hash());
             trim(uuid);
+            return true;
         } catch (Exception e) {
             plugin.getLogger().log(Level.WARNING, "Sauvegarde de " + uuid + " (" + reason.key() + ") non écrite", e);
+            return false;
         }
     }
 
     /** Ne garde que les sauvegardes permises par la config (nombre par cause, ancienneté) ; fil de l'historique. */
     private void trim(UUID uuid) throws Exception {
         long oldest = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(config.getHistoryRetentionDays());
-        List<Long> expired = Retention.expired(plugin.getDatabaseManager().historyRows(uuid), reason -> config.getHistoryMaxCopies(reason), oldest);
+        List<Long> expired = Retention.expired(plugin.getDatabaseManager().historyRows(uuid), reason -> reason.equals(Reason.RESTORE.key()) ? Math.max(1, config.getHistoryMaxCopies(reason)) : config.getHistoryMaxCopies(reason), oldest);
         plugin.getDatabaseManager().deleteHistory(expired);
     }
 

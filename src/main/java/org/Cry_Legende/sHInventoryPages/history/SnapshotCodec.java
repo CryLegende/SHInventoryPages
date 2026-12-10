@@ -73,7 +73,13 @@ public final class SnapshotCodec {
     }
 
     private static byte[] encodeSlot(ItemStack item, Logger log) throws IOException {
-        return item == null || item.isEmpty() ? null : ItemCodec.itemToBytes(item, log);
+        if (item == null || item.isEmpty()) return null;
+        byte[] bytes = ItemCodec.itemToBytes(item, log);
+        if (bytes.length > SnapshotData.MAX_ITEM_BYTES) {
+            log.warning("Objet trop gros pour une sauvegarde (" + bytes.length + " octets), laissé de côté : " + item.getAmount() + "x " + item.getType());
+            return null;
+        }
+        return bytes;
     }
 
     private static ItemStack[] decodeSlots(byte[][] slots, int size) throws IOException {

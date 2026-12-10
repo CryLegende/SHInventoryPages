@@ -96,6 +96,8 @@ sv_save_busy: "&7&l« &c&lSH &8&l» &7&c%player% &7change de page ou vient de mo
 sv_target_offline: "&7&l« &c&lSH &8&l» &c%player% &7n'est pas connecté : on ne rend qu'à un joueur &cconnecté&7."
 sv_restore_done: "&7&l« &a&lSH &8&l» &7Rendu à &a%player% &7: &a%what%&7. Son état d'avant est gardé dans les sauvegardes."
 sv_restore_busy: "&7&l« &c&lSH &8&l» &7Les pages de &c%player% &7sont en cours de chargement ou de changement, &creessayez &7dans un instant."
+sv_restore_refused: "&7&l« &c&lSH &8&l» &7Cette page n'existe pas pour &c%player%&7, est &cverrouillée &7ou ne peut pas être rendue ici : &crien n'est remplacé&7."
+sv_restore_nohistory: "&7&l« &c&lSH &8&l» &7Les sauvegardes sont &cdésactivées &7: sans sauvegarde de l'état d'avant, &crien n'est rendu&7."
 sv_restore_failed: "&7&l« &c&lSH &8&l» &7Restauration &céchouée&7. &cVérifiez la console&7."
 sv_dialog_unsupported: "&7&l« &c&lSH &8&l» &7Votre client est &ctrop ancien &7pour la confirmation : utilisez la &c1.21.6 &7ou plus."
 sv_teleported: "&7&l« &a&lSH &8&l» &7Vous êtes à la position de la sauvegarde, dans &a%world%&7."
@@ -186,8 +188,9 @@ sv_page_next: "&fPage suivante"
 # Rendre au joueur (%player% = le joueur, %page% = la page)
 sv_worn_name: "&6Rendre tout l'inventaire porté"
 sv_worn_desc:
-  - "Remplace ce que %player% porte"
-  - "(36 emplacements, armure et main secondaire)."
+  - "Remet les 36 emplacements dans la page"
+  - "qu'ils occupaient, et remplace l'armure et la"
+  - "main secondaire de %player%."
 sv_worn_clic: "&7&o(( &6&oCliquez &7&opour le rendre &7&o))"
 sv_page_restore_name: "&6Rendre cette page"
 sv_page_restore_desc:
@@ -201,7 +204,7 @@ sv_ender_restore_desc:
 sv_ender_restore_clic: "&7&o(( &6&oCliquez &7&opour le rendre &7&o))"
 
 # Ce que « rendre » remplace, dans les messages et le journal
-sv_what_worn: "l'inventaire porté"
+sv_what_worn_page: "l'inventaire porté (page %page%)"
 sv_what_page: "la page %page%"
 sv_what_ender: "le coffre de l'End"
 sv_what_xp: "l'expérience"

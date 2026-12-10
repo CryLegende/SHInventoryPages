@@ -35,7 +35,8 @@ public record SnapshotData(int currentPage, int maxPages, SortedMap<Integer, byt
     private static final int MAGIC = 0x53485342; // « SHSB »
     private static final int MAX_SLOTS = 1000;
     private static final int MAX_PAGES = 1000;
-    private static final int MAX_ITEM_BYTES = 1 << 22;
+    /** Taille maximale d'un objet encodé : au-delà, la lecture le refuserait. */
+    public static final int MAX_ITEM_BYTES = 1 << 22;
 
     /**
      * Ce qui n'est pas un objet.
@@ -137,7 +138,8 @@ public record SnapshotData(int currentPage, int maxPages, SortedMap<Integer, byt
     }
 
     private static void writeSlot(DataOutputStream out, byte[] slot) throws IOException {
-        if (slot == null || slot.length == 0) {
+        // Un objet que la lecture refuserait rendrait toute la sauvegarde illisible : il est laissé de côté (le codec le journalise)
+        if (slot == null || slot.length == 0 || slot.length > MAX_ITEM_BYTES) {
             out.writeInt(0);
             return;
         }

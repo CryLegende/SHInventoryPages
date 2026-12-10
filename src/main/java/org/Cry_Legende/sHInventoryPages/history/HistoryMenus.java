@@ -362,7 +362,7 @@ public final class HistoryMenus implements Listener {
             }
             if (canRestore && worn != null) {
                 place(46, restoreButton(config.getHistoryMaterial("restore_worn", Material.CHEST), "sv_worn", List.of(), target),
-                    staff -> askRestore(staff, target, copy, Kind.WORN, 0, () -> show(staff), null));
+                    staff -> askRestore(staff, target, copy, Kind.WORN, copy.record().currentPage(), () -> show(staff), null));
             }
             List<Integer> numbers = pageNumbers(copy);
             if (!numbers.isEmpty()) {
@@ -487,7 +487,7 @@ public final class HistoryMenus implements Listener {
 
         @Override
         void build() {
-            grid(this, copy.ender(), 27, false);
+            grid(this, copy.ender(), Math.min(45, copy.ender() == null ? 0 : copy.ender().length), false);
             exit(back);
             if (viewer.hasPermission(RESTORE)) {
                 place(46, restoreButton(config.getHistoryMaterial("restore_ender", Material.ENDER_CHEST), "sv_ender_restore", List.of(), target),
@@ -575,11 +575,11 @@ public final class HistoryMenus implements Listener {
         UUID staffId = staff.getUniqueId();
         SnapshotData.Extras extras = copy.extras();
         var future = switch (kind) {
-            case WORN -> manager.restoreWorn(target.uuid(), copy.worn() == null ? new ItemStack[PlayerInventoryData.PAGE_SIZE] : copy.worn(),
+            case WORN -> manager.restoreWorn(target.uuid(), page, copy.worn() == null ? new ItemStack[PlayerInventoryData.PAGE_SIZE] : copy.worn(),
                 copy.armor(), copy.offHand());
             case PAGE -> manager.restorePage(target.uuid(), page, copy.pages().get(page) == null
                 ? new ItemStack[PlayerInventoryData.PAGE_SIZE] : copy.pages().get(page));
-            case ENDER -> manager.restoreEnderChest(target.uuid(), copy.ender() == null ? new ItemStack[27] : copy.ender());
+            case ENDER -> manager.restoreEnderChest(target.uuid(), copy.ender() == null ? new ItemStack[0] : copy.ender());
             case XP -> manager.restoreExperience(target.uuid(), extras == null ? 0 : extras.xpLevel(), extras == null ? 0f : extras.xpProgress());
         };
         String what = what(kind, page);
@@ -594,6 +594,8 @@ public final class HistoryMenus implements Listener {
                     case DONE -> "sv_restore_done";
                     case OFFLINE -> "sv_target_offline";
                     case BUSY -> "sv_restore_busy";
+                    case REFUSED -> "sv_restore_refused";
+                    case NO_HISTORY -> "sv_restore_nohistory";
                     case FAILED -> "sv_restore_failed";
                 };
                 MessageUtil.sendMessage(viewer, config.getMessage(key, "%what%", what, "%player%", target.name()));
@@ -604,7 +606,7 @@ public final class HistoryMenus implements Listener {
 
     private String what(Kind kind, int page) {
         return switch (kind) {
-            case WORN -> config.getRawMessage("sv_what_worn");
+            case WORN -> config.getRawMessage("sv_what_worn_page", "%page%", String.valueOf(page));
             case PAGE -> config.getRawMessage("sv_what_page", "%page%", String.valueOf(page));
             case ENDER -> config.getRawMessage("sv_what_ender");
             case XP -> config.getRawMessage("sv_what_xp");

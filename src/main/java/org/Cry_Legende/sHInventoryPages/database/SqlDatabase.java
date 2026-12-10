@@ -612,8 +612,9 @@ public abstract class SqlDatabase implements DatabaseManager {
         }
     }
 
+    /** La base de cette connexion seulement : sans catalogue, le pilote MySQL cherche dans toutes les bases du serveur. */
     private void addHistoryColumn(Connection connection, Statement statement, String column, String definition) throws SQLException {
-        try (ResultSet columns = connection.getMetaData().getColumns(null, null, "shinventorypages_history", column)) {
+        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, "shinventorypages_history", column)) {
             if (columns.next()) return;
         }
         statement.execute("ALTER TABLE shinventorypages_history ADD COLUMN " + column + " " + definition);

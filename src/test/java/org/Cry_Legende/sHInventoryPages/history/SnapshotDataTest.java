@@ -91,4 +91,13 @@ class SnapshotDataTest {
         assertThrows(IOException.class, () -> SnapshotData.fromBytes(new byte[]{1, 2, 3}));
         assertThrows(IOException.class, () -> SnapshotData.fromBytes(Arrays.copyOf(good, good.length / 2)));
     }
+
+    @Test
+    void anOversizedItemIsLeftOutInsteadOfBreakingTheBackup() throws IOException {
+        SnapshotData data = sample(1, "world", 0);
+        data.pages().get(1)[1] = new byte[SnapshotData.MAX_ITEM_BYTES + 1];
+        SnapshotData read = SnapshotData.fromBytes(data.toBytes());
+        assertNull(read.pages().get(1)[1]);
+        assertArrayEquals(item("diamant"), read.pages().get(1)[0]);
+    }
 }
