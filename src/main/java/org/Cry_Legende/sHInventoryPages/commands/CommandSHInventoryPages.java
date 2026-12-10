@@ -162,25 +162,13 @@ public class CommandSHInventoryPages implements CommandExecutor, TabCompleter {
         });
     }
 
-    /** /shinventorypages history <joueur> : copies de toutes les pages du joueur, connecté ou non. */
+    /** /shinventorypages history <joueur> : comme /sauvegardes <joueur>. */
     private void history(CommandSender sender, List<String> allowed, String[] args) {
-        if (!(sender instanceof Player staff)) {
-            MessageUtil.sendMessage(sender, config.getMessage("only_players"));
-            return;
-        }
         if (args.length < 2) {
             usage(sender, allowed);
             return;
         }
-        Player online = Bukkit.getPlayerExact(args[1]);
-        // Jamais de recherche chez Mojang depuis le thread principal : seuls les joueurs déjà venus sont connus
-        org.bukkit.OfflinePlayer target = online != null ? online : Bukkit.getOfflinePlayerIfCached(args[1]);
-        if (target == null) {
-            MessageUtil.sendMessage(sender, config.getMessage("history_unknown_player", "%player%", args[1]));
-            return;
-        }
-        String name = target.getName() != null ? target.getName() : args[1];
-        plugin.getHistoryMenus().openList(staff, target.getUniqueId(), name, 0);
+        plugin.getHistoryMenus().openFor(sender, args[1]);
     }
 
     /**

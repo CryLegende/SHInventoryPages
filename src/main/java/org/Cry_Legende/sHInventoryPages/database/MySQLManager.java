@@ -147,6 +147,11 @@ public class MySQLManager extends SqlDatabase {
     }
 
     @Override
+    protected String blobType() {
+        return "LONGBLOB";
+    }
+
+    @Override
     protected String createHistoryTableSql() {
         return "CREATE TABLE IF NOT EXISTS `shinventorypages_history` ("
             + "`id` BIGINT NOT NULL AUTO_INCREMENT,"

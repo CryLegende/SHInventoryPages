@@ -28,9 +28,12 @@
 #   /shinventorypages pages show <joueur>         Nombre de pages du joueur et pages obtenues
 #   /shinventorypages aside <joueur>              Objets mis de côté d'un joueur, connecté ou non
 #                                                 (shinventorypages.admin.aside)
-#   /shinventorypages history <joueur>            Copies de toutes les pages du joueur (shinventorypages.history) ;
-#                                                 avec shinventorypages.history.restore : copie d'un objet,
-#                                                 restauration d'une page
+#   /shinventorypages history <joueur>            Comme /sauvegardes <joueur> (shinventorypages.history)
+#   /sauvegardes <joueur>                         Sauvegardes d'un joueur : inventaire, pages, coffre de l'End, XP,
+#                                                 position (shinventorypages.history ; alias /irp, /inventaires) ;
+#                                                 avec shinventorypages.history.restore : copie d'un objet, objets
+#                                                 rendus à un joueur connecté
+#   /sauvegardes sauver <joueur>                  Une sauvegarde de plus, à la main (shinventorypages.history.restore)
 # Permissions : shinventorypages.admin (toutes les sous-commandes d'administration), shinventorypages.admin.reload,
 #               .saveall, .info, .recover, .pages et .aside (une chacune), shinventorypages.history,
 #               shinventorypages.history.restore, shinventorypages.menu et shinventorypages.menu.customize
@@ -297,44 +300,59 @@ placeholders:
   # %shinventorypages_current_page% et %shinventorypages_max_pages%
   enabled: true
 
-# Historique des pages : une copie de toutes les pages d'un joueur (page portée comprise) est gardée en base (table
-# shinventorypages_history) aux mêmes moments qu'InventoryRollbackPlus pour l'inventaire porté, et avant toute opération
-# sur toutes les pages (vente de toutes les pages, restauration). Une copie dont la seule page remplie est la page
-# portée n'est pas gardée (InventoryRollbackPlus l'a déjà), ni une copie identique à la précédente du joueur
-# (connexion, déconnexion, périodique). Consultation : /shinventorypages history <joueur>.
+# Sauvegardes des joueurs, en base (table shinventorypages_history) : un seul enregistrement compressé par sauvegarde,
+# avec tout ce qu'un joueur porte (inventaire porté, armure, main secondaire), toutes ses pages, son coffre de l'End,
+# son expérience, sa santé et sa position. Elles sont prises à la connexion, à la déconnexion, à chaque changement de
+# monde, à la mort, toutes les N minutes, sur demande du staff (/sauvegardes sauver <joueur>), avant une vente de toutes
+# les pages et avant toute restauration. Une sauvegarde identique à la précédente du joueur (connexion, déconnexion,
+# changement de monde, régulière), ou d'un joueur qui ne porte rien, n'est pas gardée. Consultation :
+# /sauvegardes <joueur> (alias /irp, /inventaires), shinventorypages.history ; rendre un inventaire, une page, le coffre
+# de l'End ou l'expérience à un joueur connecté : shinventorypages.history.restore, avec une justification écrite
+# au journal (SHLogs, fichier « sauvegardes »).
 history:
   enabled: true
-  # Copies gardées par joueur pour chaque moment (les plus récentes) ; 0 = aucune copie à ce moment
+  # Sauvegardes gardées par joueur pour chaque cause (les plus récentes) ; 0 = aucune à ce moment
   max_copies:
     join: 18
     quit: 18
+    world: 18
+    # La mort laisse tomber des objets selon death.drop_mode : une sauvegarde juste avant permet de les retrouver
     death: 18
     periodic: 18
+    # Sauvegarde faite à la main par le staff
+    manual: 27
     operation: 18
     restore: 18
-  # Copie des joueurs connectés toutes les N minutes (0 = jamais), seulement si leurs pages ont changé
+  # Sauvegarde des joueurs connectés toutes les N minutes (0 = jamais), seulement si leur contenu a changé
   periodic_minutes: 30
-  # Copies plus anciennes supprimées (jours)
+  # Sauvegardes plus anciennes supprimées (jours)
   retention_days: 14
+  # Longueur maximale de la justification d'une restauration (10 à 256)
+  justification_max_length: 120
   # Date affichée dans les menus
   date_format: "dd/MM/yyyy HH:mm:ss"
-  # Objet de chaque copie dans la liste, selon son moment
+  # Objet de chaque sauvegarde dans la liste, selon sa cause
   icons:
     join: "OAK_DOOR"
     quit: "IRON_DOOR"
+    world: "COMPASS"
     death: "SKELETON_SKULL"
     periodic: "CLOCK"
+    manual: "WRITABLE_BOOK"
     operation: "GOLD_INGOT"
     restore: "ENDER_CHEST"
-  # Objets des boutons des menus de l'historique
+  # Objets des boutons des menus de sauvegarde (le cadre, le fond et le retour sont ceux de menu.materials)
   materials:
-    # Copies plus récentes ou plus anciennes, retour à la liste
+    # Sauvegardes plus récentes ou plus anciennes
     arrows: "ARROW"
-    # Page précédente ou suivante d'une copie
-    page_arrows: "SPECTRAL_ARROW"
-    # Information sur la liste ou sur la page affichée
-    info: "BOOK"
-    # Séparation entre la page et les boutons
-    filler: "GRAY_STAINED_GLASS_PANE"
-    # Restauration de la page affichée
-    restore: "ENDER_CHEST"
+    # Coffre de l'End de la sauvegarde
+    ender: "ENDER_CHEST"
+    # Position de la sauvegarde
+    teleport: "ENDER_PEARL"
+    # Liste des pages de la sauvegarde, et chaque page dans cette liste
+    pages: "BOOK"
+    page: "PAPER"
+    # Rendre l'inventaire porté, une page, le coffre de l'End
+    restore_worn: "CHEST"
+    restore_page: "WRITABLE_BOOK"
+    restore_ender: "ENDER_CHEST"

@@ -82,61 +82,140 @@ load_failed_kick: "&cVos pages d'inventaire n'ont pas pu être chargées.\n&7Rec
 # Valeur des placeholders tant que les pages ne sont pas chargées
 placeholder_loading: "..."
 
-# Historique des pages (/shinventorypages history <joueur>)
-history_disabled: "&7&l« &c&lSH &8&l» &7L'historique des pages est &cdésactivé&7."
-history_failed: "&7&l« &c&lSH &8&l» &7Lecture de l'historique &céchouée&7. &cVérifiez la console&7."
+# Sauvegardes d'un joueur (/sauvegardes <joueur>, alias /irp et /inventaires ; /shinventorypages history <joueur>)
+history_disabled: "&7&l« &c&lSH &8&l» &7Les sauvegardes sont &cdésactivées&7."
+history_failed: "&7&l« &c&lSH &8&l» &7Lecture des sauvegardes &céchouée&7. &cVérifiez la console&7."
 history_unknown_player: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est jamais venu sur ce serveur."
-history_empty: "&7&l« &e&lSH &8&l» &7Aucune copie des pages de &e%player% &7dans l'historique."
-history_list_title: "&8Historique de %player% &7(%page%)"
-# %page% = page affichée, %date% = date de la copie
-history_view_title: "&8%player% &7· page %page% · %date%"
-history_entry_name: "&e%date%"
-# %reason%, %worn% (page portée), %max_pages%, %slots% (emplacements occupés), %items% (objets)
-history_entry_lore:
-  - "&7Moment : &e%reason%"
-  - "&7Page portée : &e%worn%&7/&e%max_pages%"
-  - "&7Contenu : &e%slots% &7emplacements, &e%items% &7objets"
-  - ""
-  - "&eClic &8» &7voir les pages"
-history_reason_join: "Connexion"
-history_reason_quit: "Déconnexion"
-history_reason_death: "Mort"
-history_reason_periodic: "Copie régulière"
-history_reason_operation: "Avant une vente de toutes les pages"
-history_reason_restore: "Avant une restauration"
-history_info_name: "&eHistorique de %player%"
-history_info_lore:
-  - "&7Copies de toutes les pages, de la plus"
-  - "&7récente à la plus ancienne."
-history_button_previous: "&a← Copies plus récentes"
-history_button_next: "&aCopies plus anciennes →"
-history_button_back: "&a← Retour à la liste"
-history_button_page_previous: "&a← Page précédente"
-history_button_page_next: "&aPage suivante →"
-history_page_name: "&ePage %page%"
-history_page_name_worn: "&ePage %page% &7(portée)"
-history_page_lore:
-  - "&7Copie du &e%date%"
-  - "&7Moment : &e%reason%"
-  - "&7Page portée à ce moment : &e%worn%"
-  - ""
-  - "&7Clic sur un objet &8» &7en recevoir une copie"
-history_button_restore: "&6Restaurer cette page"
-# %page%, %player%
-history_button_restore_lore:
-  - "&7Remplace la page &6%page% &7de &6%player%"
-  - "&7par celle de cette copie."
-  - "&7L'état actuel est gardé dans l'historique."
-  - ""
-  - "&6Shift + clic &8» &7restaurer"
-history_restore_confirm: "&7&l« &6&lSH &8&l» &7Faites &6shift + clic &7sur le bouton pour confirmer la restauration."
-history_restore_done: "&7&l« &a&lSH &8&l» &7Page &a%page% &7de &a%player% &7restaurée."
-history_restore_worn_offline: "&7&l« &c&lSH &8&l» &7La page &c%page% &7était portée par &c%player% &7à sa déconnexion : restaurez-la quand il est &cconnecté&7."
-history_restore_network_offline: "&7&l« &c&lSH &8&l» &c%player% &7n'est pas connecté sur ce serveur : restaurez la page quand il l'est."
-history_restore_busy: "&7&l« &c&lSH &8&l» &7Les pages de &c%player% &7sont en cours de chargement ou de changement, réessayez dans un instant."
-history_restore_failed: "&7&l« &c&lSH &8&l» &7Restauration &céchouée&7. &cVérifiez la console&7."
 history_copied: "&7&l« &a&lSH &8&l» &7Copie de &a%amount%x %item% &7ajoutée à votre inventaire."
 history_copy_no_room: "&7&l« &c&lSH &8&l» &7Votre inventaire est &cplein&7."
+# %label% = la commande tapée
+sv_usage: "&7&l« &e&lSH &8&l» &7Essayez &6/%label% &e<joueur> &7ou &6/%label% sauver &e<joueur>&7."
+sv_empty: "&7&l« &e&lSH &8&l» &7Aucune sauvegarde de &e%player% &7pour le moment."
+sv_saved: "&7&l« &a&lSH &8&l» &7Sauvegarde de &a%player% &7faite."
+sv_save_busy: "&7&l« &c&lSH &8&l» &7&c%player% &7change de page ou vient de mourir, &creessayez &7dans un instant."
+sv_target_offline: "&7&l« &c&lSH &8&l» &c%player% &7n'est pas connecté : on ne rend qu'à un joueur &cconnecté&7."
+sv_restore_done: "&7&l« &a&lSH &8&l» &7Rendu à &a%player% &7: &a%what%&7. Son état d'avant est gardé dans les sauvegardes."
+sv_restore_busy: "&7&l« &c&lSH &8&l» &7Les pages de &c%player% &7sont en cours de chargement ou de changement, &creessayez &7dans un instant."
+sv_restore_failed: "&7&l« &c&lSH &8&l» &7Restauration &céchouée&7. &cVérifiez la console&7."
+sv_dialog_unsupported: "&7&l« &c&lSH &8&l» &7Votre client est &ctrop ancien &7pour la confirmation : utilisez la &c1.21.6 &7ou plus."
+sv_teleported: "&7&l« &a&lSH &8&l» &7Vous êtes à la position de la sauvegarde, dans &a%world%&7."
+sv_teleport_failed: "&7&l« &c&lSH &8&l» &7Le monde &c%world% &7est &cintrouvable &7ou la téléportation a échoué."
+
+# Titres des menus
+sv_title_list: "&8&lMenu &8| Sauvegardes de %player%"
+sv_title_worn: "&8&lMenu &8| Sauvegarde de %player%"
+sv_title_pages: "&8&lMenu &8| Pages de %player%"
+sv_title_page: "&8&lMenu &8| Page %page% de %player%"
+sv_title_ender: "&8&lMenu &8| Coffre de l'End de %player%"
+
+# Boutons communs
+sv_back: "&c⤾ Retour &7(Clic)"
+sv_close: "&cFermer &7(Clic)"
+sv_previous: "&fPage précédente"
+sv_previous_lore:
+  - ""
+  - "&8&l« &7Page &f%page% &8&l»"
+  - ""
+  - "&7&o(( &f&oCliquez &7&opour la page précédente &7&o))"
+sv_next: "&fPage suivante"
+sv_next_lore:
+  - ""
+  - "&8&l« &7Page &f%page% &8&l»"
+  - ""
+  - "&7&o(( &f&oCliquez &7&opour la page suivante &7&o))"
+sv_desc_start: "&7&l« "
+sv_desc_end: " &8&l»"
+sv_offline_fact: "&c&lHors ligne &7: rien à rendre pour l'instant"
+
+# Une sauvegarde de la liste. %ago% = « il y a 2 h »
+sv_entry_name: "&e%ago%"
+sv_entry_clic: "&7&o(( &e&oCliquez &7&opour voir la sauvegarde &7&o))"
+sv_fact_date: "&8• &7Le &f%date%"
+sv_fact_world: "&8• &7Dans &f%world%"
+sv_fact_items: "&8• &f%items% &7objets sur &f%slots% &7emplacements"
+sv_fact_xp: "&8• &7Niveau d'expérience &f%level%"
+sv_fact_worn: "&8• &7Page portée &f%worn%&7/&f%max%"
+sv_ago_now: "à l'instant"
+sv_ago_minutes: "il y a %n% min"
+sv_ago_hours: "il y a %n% h"
+sv_ago_days: "il y a %n% j"
+sv_reason_join: "Connexion"
+sv_reason_quit: "Déconnexion"
+sv_reason_world: "Changement de monde"
+sv_reason_death: "Mort"
+sv_reason_periodic: "Sauvegarde régulière"
+sv_reason_manual: "Sauvegarde faite par le staff"
+sv_reason_operation: "Avant une vente de toutes les pages"
+sv_reason_restore: "Avant une restauration"
+
+# Dans une sauvegarde
+sv_ender_name: "&5Coffre de l'End"
+sv_ender_desc:
+  - "Le coffre de l'End du joueur"
+  - "à ce moment."
+sv_ender_fact: "&8• &f%items% &7objets dedans"
+sv_ender_clic: "&7&o(( &5&oCliquez &7&opour le voir &7&o))"
+sv_xp_name: "&aExpérience"
+sv_xp_desc:
+  - "Niveau d'expérience, santé et faim"
+  - "au moment de la sauvegarde."
+sv_xp_fact_level: "&8• &7Niveau &f%level%"
+sv_xp_fact_health: "&8• &7Santé &f%health%&7/20, faim &f%food%&7/20"
+sv_xp_clic: "&7&o(( &a&oCliquez &7&opour rendre l'expérience &7&o))"
+sv_teleport_name: "&bSe téléporter à cette position"
+sv_teleport_desc:
+  - "Vous mène où se trouvait le joueur"
+  - "à ce moment."
+sv_teleport_fact: "&8• &f%world% &7en &f%x% %y% %z%"
+sv_teleport_clic: "&7&o(( &b&oCliquez &7&opour vous téléporter &7&o))"
+sv_pages_name: "&fPages"
+sv_pages_desc:
+  - "Les pages d'inventaire du joueur"
+  - "à ce moment."
+sv_pages_fact: "&8• &f%count% &7pages à voir"
+sv_pages_clic: "&7&o(( &f&oCliquez &7&opour les voir &7&o))"
+sv_page_name: "&fPage %page%"
+sv_page_name_worn: "&aPage %page% &7(portée)"
+sv_page_desc:
+  - "Le contenu de cette page."
+sv_page_fact: "&8• &f%items% &7objets sur &f%slots% &7emplacements"
+sv_page_clic: "&7&o(( &f&oCliquez &7&opour la voir &7&o))"
+sv_page_previous: "&fPage précédente"
+sv_page_next: "&fPage suivante"
+
+# Rendre au joueur (%player% = le joueur, %page% = la page)
+sv_worn_name: "&6Rendre tout l'inventaire porté"
+sv_worn_desc:
+  - "Remplace ce que %player% porte"
+  - "(36 emplacements, armure et main secondaire)."
+sv_worn_clic: "&7&o(( &6&oCliquez &7&opour le rendre &7&o))"
+sv_page_restore_name: "&6Rendre cette page"
+sv_page_restore_desc:
+  - "Remplace la page %page% de %player%"
+  - "par celle-ci."
+sv_page_restore_clic: "&7&o(( &6&oCliquez &7&opour la rendre &7&o))"
+sv_ender_restore_name: "&6Rendre le coffre de l'End"
+sv_ender_restore_desc:
+  - "Remplace le coffre de l'End de %player%"
+  - "par celui-ci."
+sv_ender_restore_clic: "&7&o(( &6&oCliquez &7&opour le rendre &7&o))"
+
+# Ce que « rendre » remplace, dans les messages et le journal
+sv_what_worn: "l'inventaire porté"
+sv_what_page: "la page %page%"
+sv_what_ender: "le coffre de l'End"
+sv_what_xp: "l'expérience"
+
+# Confirmation (dialogue) : %what%, %player%, %date%, %ago%, %reason% (cause de la sauvegarde)
+sv_dialog_title: "&6&lRendre %what% à %player%"
+sv_dialog_body:
+  - "&7Sauvegarde du &f%date% &7(%ago%) : &f%reason%."
+  - "&7Ce que %player% a maintenant est &cremplacé&7, jamais complété : rien n'est en double."
+  - "&7Son état actuel est gardé dans une sauvegarde « Avant une restauration »."
+sv_dialog_field: "Justification (obligatoire, notée dans le journal)"
+sv_dialog_error: "&cÉcrivez une justification pour rendre."
+sv_dialog_confirm: "&aRendre"
+sv_dialog_cancel: "&cAnnuler"
 
 # /pages [numéro]
 pages_usage: "&7&l« &e&lSH &8&l» &7Utilisation : &e/pages &7[&enuméro&7]"

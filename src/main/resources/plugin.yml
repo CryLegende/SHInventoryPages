@@ -6,7 +6,7 @@ author: Cry_Legende
 description: Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.
 # SHNetwork et HuskSync sont facultatifs : sans eux, rien ne change (serveur seul). Avec eux, les pages se partagent
 # entre serveurs (voir la section reseau de config.yml).
-softdepend: [PlaceholderAPI, SHNetwork, HuskSync, WorldGuard, ViaVersion]
+softdepend: [PlaceholderAPI, SHNetwork, HuskSync, WorldGuard, ViaVersion, SHLogs]
 # Charges par Paper dans le classloader du plugin : HikariCP doit voir le driver MariaDB,
 # que le serveur ne fournit pas (il n'embarque que MySQL et SQLite).
 libraries:
@@ -18,6 +18,10 @@ commands:
     description: Main command for SHInventoryPages.
     usage: /shinventorypages <reload|saveall|info <joueur>|recover <fichier> [force]|pages <add|remove|set|show> <joueur> [nombre]|history <joueur>>
     aliases: [ship]
+  sauvegardes:
+    description: Backups of a player (inventory, pages, ender chest, XP, position), to view and give back.
+    usage: /sauvegardes <joueur> | /sauvegardes sauver <joueur>
+    aliases: [irp, inventaires]
   pages:
     description: Opens the inventory pages menu, or wears a page directly.
     usage: /pages [numéro]
@@ -61,10 +65,10 @@ permissions:
     description: Lists the items set aside for a player, waiting for free room (/shinventorypages aside).
     default: false
   shinventorypages.history:
-    description: Opens the page history of a player (/shinventorypages history <player>).
+    description: Opens the backups of a player (/sauvegardes <player>, /shinventorypages history <player>) and teleports to their position.
     default: op
   shinventorypages.history.restore:
-    description: Copies items out of the page history and restores a page from it.
+    description: Copies items out of a backup, gives back inventory, page, ender chest or XP to an online player, saves a player by hand (/sauvegardes sauver).
     default: op
     children:
       shinventorypages.history: true

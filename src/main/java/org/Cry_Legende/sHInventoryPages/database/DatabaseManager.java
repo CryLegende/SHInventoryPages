@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHInventoryPages.database;
 
 import org.Cry_Legende.sHInventoryPages.history.HistoryRecord;
+import org.Cry_Legende.sHInventoryPages.history.Retention;
 
 import org.Cry_Legende.sHInventoryPages.inventory.PlayerInventoryData;
 
@@ -121,25 +122,27 @@ public interface DatabaseManager {
 
     // ------------------------------------------------------------------ historique des pages
 
-    /** Crée la table de l'historique si elle n'existe pas. */
+    /** Crée la table de l'historique si elle n'existe pas, et y ajoute les colonnes des versions récentes. */
     boolean createHistoryTable();
 
-    /**
-     * Ajoute une copie des pages d'un joueur, puis ne garde que les {@code keep} plus récentes de ce moment.
-     *
-     * @return identifiant de la copie
-     */
-    long insertHistory(HistoryRecord record, int keep) throws Exception;
+    /** Ajoute une sauvegarde d'un joueur. @return identifiant de la sauvegarde */
+    long insertHistory(HistoryRecord record) throws Exception;
 
-    /** Empreinte de la dernière copie du joueur, ou null s'il n'en a aucune. */
+    /** Empreinte de la dernière sauvegarde du joueur, ou null s'il n'en a aucune. */
     String lastHistoryHash(UUID uuid) throws Exception;
 
-    /** Copies d'un joueur, de la plus récente à la plus ancienne, sans leurs objets. */
+    /** Identifiant, cause et date de toutes les sauvegardes d'un joueur (choix de celles à supprimer). */
+    List<Retention.Row> historyRows(UUID uuid) throws Exception;
+
+    /** Supprime ces sauvegardes. */
+    void deleteHistory(List<Long> ids) throws Exception;
+
+    /** Sauvegardes d'un joueur, de la plus récente à la plus ancienne, sans leur contenu. */
     List<HistoryRecord> listHistory(UUID uuid, int offset, int limit) throws Exception;
 
-    /** Une copie complète, ou null si elle n'existe plus. */
+    /** Une sauvegarde complète, ou null si elle n'existe plus. */
     HistoryRecord loadHistory(long id) throws Exception;
 
-    /** Supprime les copies créées avant {@code before} (ms). */
+    /** Supprime les sauvegardes créées avant {@code before} (ms). */
     int purgeHistory(long before) throws Exception;
 }

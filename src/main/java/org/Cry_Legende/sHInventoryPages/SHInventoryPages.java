@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHInventoryPages;
 
+import org.Cry_Legende.sHInventoryPages.commands.CommandBackups;
 import org.Cry_Legende.sHInventoryPages.history.HistoryMenus;
 import org.Cry_Legende.sHInventoryPages.history.PageHistory;
 import org.Cry_Legende.sHInventoryPages.protection.WorldGuardPickupRules;
@@ -256,6 +257,11 @@ public final class SHInventoryPages extends JavaPlugin {
         CommandSHInventoryPages executor = new CommandSHInventoryPages(this);
         command.setExecutor(executor);
         command.setTabCompleter(executor);
+        PluginCommand backups = getCommand("sauvegardes");
+        if (backups == null) throw new IllegalStateException("Command 'sauvegardes' missing from plugin.yml");
+        CommandBackups backupsExecutor = new CommandBackups(this);
+        backups.setExecutor(backupsExecutor);
+        backups.setTabCompleter(backupsExecutor);
         PluginCommand pages = getCommand("pages");
         if (pages == null) throw new IllegalStateException("Command 'pages' missing from plugin.yml");
         CommandPages pagesExecutor = new CommandPages(this);

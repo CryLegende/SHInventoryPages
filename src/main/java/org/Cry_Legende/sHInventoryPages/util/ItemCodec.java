@@ -112,6 +112,39 @@ public final class ItemCodec {
         }
     }
 
+    /**
+     * Un objet en octets pour une sauvegarde : un octet de type (natif ou ancien format) puis les données. Un objet
+     * que le codec de Paper refuse est gardé à l'ancien format plutôt que perdu.
+     */
+    public static byte[] itemToBytes(ItemStack item, Logger log) throws IOException {
+        byte kind = SLOT_NATIVE;
+        byte[] data;
+        try {
+            data = item.serializeAsBytes();
+        } catch (RuntimeException nativeFailure) {
+            data = encodeLegacyItem(item, nativeFailure);
+            kind = SLOT_LEGACY;
+            log.log(Level.WARNING, "Objet refusé par le codec de Paper, enregistré à l'ancien format : "
+                + item.getAmount() + "x " + item.getType(), nativeFailure);
+        }
+        byte[] out = new byte[data.length + 1];
+        out[0] = kind;
+        System.arraycopy(data, 0, out, 1, data.length);
+        return out;
+    }
+
+    /** Relit un objet écrit par {@link #itemToBytes} ; null si les octets sont absents. */
+    public static ItemStack itemFromBytes(byte[] stored) throws IOException {
+        if (stored == null || stored.length < 2) return null;
+        byte[] data = java.util.Arrays.copyOfRange(stored, 1, stored.length);
+        ItemStack item = switch (stored[0]) {
+            case SLOT_NATIVE -> decodeNative(data, -1);
+            case SLOT_LEGACY -> decodeLegacyItem(data);
+            default -> throw new IOException("Type d'objet inconnu " + stored[0]);
+        };
+        return item == null || item.isEmpty() ? null : item;
+    }
+
     /** Encode un seul objet (icône d'une page) : Base64 de {@link ItemStack#serializeAsBytes()}. */
     public static String encodeItem(ItemStack item) {
         return Base64.getEncoder().encodeToString(item.serializeAsBytes());

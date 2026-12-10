@@ -21,7 +21,8 @@ Pages d'inventaire supplémentaires, données par commande dans n'importe quel o
 - **Messages du débordement** : une ligne dans le chat quand des objets commencent à partir dans une autre page (« vos objets vont maintenant en page 2 »), puis la barre d'action compte les objets rangés tant que ça dure (`+37 rangé(s) en page 2`). Miner avec un inventaire plein n'écrit donc plus une ligne toutes les trois secondes. La ligne du chat revient après `overflow.notice_cooldown_ticks` sans débordement (5 minutes par défaut). Toutes les pages pleines : une ligne dans le chat une fois, puis la barre d'action. Même comportement pour les objets tombés d'un bloc, ramassés au sol et donnés par un plugin (API `addItems`).
 - **Objets mis de côté** : un don adressé au joueur (propriétaire fixé comme par `/minecraft:give`, objets rendus par ce plugin, ou objet qu'un plugin de `overflow.set_aside.plugins` pose à ses pieds, comme le reste d'un `/give` d'Essentials) qui ne tient ni dans l'inventaire porté ni dans les autres pages ne reste pas au sol : il attend dans une liste du joueur, en base, et arrive tout seul dès qu'une place se libère (inventaire porté puis pages, toutes les `delivery_interval_ticks`). Le joueur est prévenu quand ses objets sont mis de côté (une ligne dans le chat, puis la barre d'action) et quand ils arrivent. Jamais livrés pendant une mort ni dans un inventaire qui appartient à un autre plugin (monde interdit, parcours). Le butin du monde (minage, `/tpdrops`, créatures) n'est jamais mis de côté. Au plus `max_stacks` piles par joueur ; base injoignable à l'arrêt : la liste est gardée dans `unsaved/aside/` et reprise à la connexion suivante.
 - **Ramassage vers les pages** : un objet au sol que le joueur touche alors que son inventaire porté n'en peut rien prendre (butin d'une créature, objet jeté, pile empilée par WildStacker) est rangé dans ses autres pages au lieu de rester au sol. Les règles de ramassage de l'île (SuperiorSkyblock2) et le drapeau `item-pickup` des régions WorldGuard s'appliquent comme au ramassage normal. WildStacker relit la quantité de la pile après le ramassage : rien n'est compté deux fois.
-- **Historique des pages** : une copie de toutes les pages est gardée en base aux mêmes moments qu'InventoryRollbackPlus pour l'inventaire porté (connexion, déconnexion, mort), toutes les 30 minutes si les pages ont changé, et avant toute opération sur toutes les pages (`/sell allpages` de SHSell, restauration). `/shinventorypages history <joueur>` les liste et affiche chaque page ; avec la permission de restauration, un clic copie un objet, shift + clic sur le bouton remplace la page du joueur (l'état d'avant est lui-même gardé).
+- **Sauvegardes des joueurs** : un seul enregistrement compressé (GZIP) par sauvegarde, en base (`shinventorypages_history`), avec tout ce qu'un joueur porte : inventaire porté, armure, main secondaire, toutes les pages, coffre de l'End, niveau et progression d'expérience, santé, faim et position. Prises à la connexion, à la déconnexion, à chaque changement de monde, à la mort, toutes les 30 minutes, sur demande du staff, avant une vente de toutes les pages (`/sell allpages` de SHSell) et avant toute restauration ; le nombre gardé par cause est réglable (`history.max_copies.*`, 18 par défaut, 27 pour les manuelles), avec une durée de garde (`history.retention_days`). Une sauvegarde identique à la précédente, ou d'un joueur qui ne porte rien, n'est pas gardée. Les objets sont clonés sur le fil du joueur ; l'encodage, la compression, l'écriture et le nettoyage se font sur un fil dédié, jamais sur un fil de jeu. Les anciennes copies (pages seules) restent lisibles.
+- **Menus des sauvegardes** (`/sauvegardes <joueur>`, charte des menus SkyHand) : la liste (la plus récente d'abord, icône par cause, « il y a 2 h », monde, objets, niveau d'expérience), puis une sauvegarde : inventaire porté, armure et main secondaire, et des boutons pour les pages, le coffre de l'End, l'expérience et « Se téléporter à cette position ». Avec `shinventorypages.history.restore` : un clic sur un objet en donne une copie, et on peut rendre l'inventaire porté, une page, le coffre de l'End ou l'expérience, **à un joueur connecté seulement**. Chaque restauration demande une confirmation (dialogue, clients 1.21.6 et plus) avec une justification obligatoire, écrite dans SHLogs (fichier `sauvegardes`) avec le staff, le joueur et la sauvegarde ; le contenu actuel du joueur est remplacé, jamais complété (aucun doublon), après une sauvegarde « Avant une restauration ».
 - **Menu des pages** (`/pages`, ou shift + clic sur le sélecteur) : une case par page, avec ses emplacements occupés et ses objets les plus nombreux ; un clic gauche porte la page. Le menu reste ouvert : l'inventaire du joueur, affiché en dessous, devient celui de la page et s'utilise comme devant un coffre (rien ne peut entrer dans le menu ni en sortir). Les pages pas encore débloquées sont affichées grisées. Au survol du sélecteur, les touches 1 à 9 portent directement la page de ce numéro, et `/pages <numéro>` fait de même. Le clic molette n'est pas utilisé : le client ne l'envoie au serveur qu'en mode créatif.
 - **Réglages de chaque page par le joueur** (clic droit sur une page du menu) : une **icône**, prise sur un objet de son inventaire sans le consommer, un **nom**, saisi dans un dialogue (clients 1.21.6 et plus) et affiché tel quel sur le sélecteur et dans le menu, et la **réserve**, qui sort la page du rangement automatique (débordement, ramassage vers les pages, dons des plugins) tant qu'elle n'est pas portée. Quand la page est portée, le sélecteur prend l'apparence de son icône (modèle d'objet, texture d'une tête) tout en restant l'objet de `switcher_item.material` : aucun plugin, aucune recette, aucune vente ne peut le prendre pour l'objet qu'il imite. Un client antérieur à la 1.21.4 voit le sélecteur par défaut ; dans le menu, l'icône est le vrai objet, visible par tous.
 - **Rendu du dialogue du nom** : le titre est la première ligne du texte (la barre de titre ne garde que l'icône d'avertissement du client) et le joueur est aveuglé (effet Cécité) tant que le dialogue est affiché, le texte se lit sur fond noir. L'effet est retiré dès que le joueur clique un bouton du dialogue, sinon dès qu'il tourne la caméra, se déplace ou ouvre un inventaire ; un joueur déjà aveugle pour une autre raison n'est pas touché. Option `blind_during_dialogs` (`true` par défaut).
@@ -32,7 +33,7 @@ Utilisé sur : **Opale**.
 
 ## Dépendances
 
-- Optionnelles : `ViaVersion` (version du client, pour le dialogue du nom d'une page), `PlaceholderAPI`, `WorldGuard` (drapeau `item-pickup` respecté par le ramassage vers les pages), `SHNetwork` et `HuskSync` (mode réseau)
+- Optionnelles : `SHLogs` (journal des restaurations ; sans lui, la console), `ViaVersion` (version du client, pour les dialogues), `PlaceholderAPI`, `WorldGuard` (drapeau `item-pickup` respecté par le ramassage vers les pages), `SHNetwork` et `HuskSync` (mode réseau)
 
 ## Mode réseau
 
@@ -60,7 +61,7 @@ Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinvent
 | `removeItems(player, items...)` / `countItems(player, item)` | sur l'inventaire porté et les pages accessibles |
 | `takeFromStoredPages(player, item, amount)` | retire au plus une pile d'un objet des autres pages (jamais de l'inventaire porté, pages réservées sautées) et la rend avec le numéro de la première page touchée, pour remplir un emplacement de l'inventaire porté |
 | `getFreeSpace(player, item)` | place restante sur toutes les pages |
-| `applyToStoredPages(player, operation, action)` | applique une opération faite pour l'inventaire porté (vente de tout, tri...) à chaque autre page, posée le temps d'un tick comme inventaire porté ; copie dans l'historique juste avant |
+| `applyToStoredPages(player, operation, action)` | applique une opération faite pour l'inventaire porté (vente de tout, tri...) à chaque autre page, posée le temps d'un tick comme inventaire porté ; sauvegarde du joueur juste avant |
 | `blockPageSwitching` / `unblockPageSwitching` | fige les pages (parcours, mini-jeux) |
 | `PlayerPageSwitchEvent` / `PlayerItemsStoredEvent` | changement de page (annulable sauf forcé), objets rangés dans une page |
 
@@ -79,7 +80,9 @@ Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinvent
 | `/shinventorypages pages set <joueur> <n>` | `/ship` | Met le joueur à `n` pages au total. | `shinventorypages.admin.pages` |
 | `/shinventorypages pages show <joueur>` | `/ship` | Nombre de pages du joueur, dont pages obtenues. | `shinventorypages.admin.pages` |
 | `/shinventorypages aside <joueur>` | `/ship` | Objets mis de côté d'un joueur (inventaire et pages pleins), connecté ou non (déjà venu). | `shinventorypages.admin.aside` |
-| `/shinventorypages history <joueur>` | `/ship` | Historique de toutes les pages d'un joueur, connecté ou non. | `shinventorypages.history` |
+| `/shinventorypages history <joueur>` | `/ship` | Comme `/sauvegardes <joueur>`. | `shinventorypages.history` |
+| `/sauvegardes <joueur>` | `/irp`, `/inventaires` | Sauvegardes d'un joueur, connecté ou déjà venu : voir, copier un objet, se téléporter, rendre. | `shinventorypages.history` (`.restore` pour copier et rendre) |
+| `/sauvegardes sauver <joueur>` | `/irp`, `/inventaires` | Une sauvegarde de plus d'un joueur connecté, à la main. | `shinventorypages.history.restore` |
 
 Sélecteur : clic droit = page suivante, clic gauche = page précédente, shift + clic = menu des pages, touche 1 à 9 au survol = page de ce numéro.
 
@@ -97,8 +100,8 @@ Chaque sous-commande d'administration a sa permission ; sans argument, une ligne
 | `shinventorypages.admin.recover` | `/shinventorypages recover`. | `false` |
 | `shinventorypages.admin.pages` | `/shinventorypages pages`. | `false` |
 | `shinventorypages.admin.aside` | `/shinventorypages aside`. | `false` |
-| `shinventorypages.history` | Ouvre l'historique des pages d'un joueur (`/shinventorypages history <joueur>`) | `op` |
-| `shinventorypages.history.restore` | Copier un objet de l'historique, restaurer une page | `op` |
+| `shinventorypages.history` | Ouvre les sauvegardes d'un joueur (`/sauvegardes <joueur>`, `/shinventorypages history <joueur>`) et s'y téléporte | `op` |
+| `shinventorypages.history.restore` | Copier un objet, rendre l'inventaire porté, une page, le coffre de l'End ou l'expérience à un joueur connecté, `/sauvegardes sauver` | `op` |
 | `shinventorypages.menu` | Menu des pages (`/pages`, shift + clic sur le sélecteur) et `/pages <numéro>` | `true` |
 | `shinventorypages.menu.customize` | Icône, nom et réserve de chaque page, depuis le menu | `true` |
 
@@ -112,7 +115,7 @@ plugins/SHInventoryPages/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-Tables des pages obtenues (`shinventorypages_extra_pages`), du mode réseau et des réglages de pages (`shinventorypages_page_settings`), créées au démarrage : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
+La table des sauvegardes (`shinventorypages_history`) est créée, et ses colonnes `fmt`, `world`, `xp_level` et `payload` ajoutées aux anciennes bases, au démarrage. Tables des pages obtenues (`shinventorypages_extra_pages`), du mode réseau et des réglages de pages (`shinventorypages_page_settings`), créées au démarrage : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
 
 ## Compilation
 

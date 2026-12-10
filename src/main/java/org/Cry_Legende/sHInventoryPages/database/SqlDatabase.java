@@ -2,6 +2,7 @@ package org.Cry_Legende.sHInventoryPages.database;
 
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.history.HistoryRecord;
+import org.Cry_Legende.sHInventoryPages.history.Retention;
 import org.Cry_Legende.sHInventoryPages.inventory.PlayerInventoryData;
 import org.Cry_Legende.sHInventoryPages.util.ItemCodec;
 import org.bukkit.inventory.ItemStack;
@@ -101,6 +102,11 @@ public abstract class SqlDatabase implements DatabaseManager {
 
     /** Fin d'une lecture qui verrouille la ligne jusqu'à la fin de la transaction (" FOR UPDATE"), ou "". */
     protected abstract String lockRowSuffix();
+
+    /** Type des données binaires (sauvegardes) dans le dialecte de la base. */
+    protected String blobType() {
+        return "BLOB";
+    }
 
     /** Création de l'index (uuid, reason, id) de shinventorypages_history, ou null s'il est créé avec la table. */
     protected String createHistoryIndexSql() {
@@ -591,6 +597,11 @@ public abstract class SqlDatabase implements DatabaseManager {
                     statement.execute(createHistoryTableSql());
                     String index = createHistoryIndexSql();
                     if (index != null) statement.execute(index);
+                    // Colonnes des sauvegardes complètes ; les anciennes copies gardent fmt = 1 (pages en texte)
+                    addHistoryColumn(connection, statement, "fmt", "INT NOT NULL DEFAULT 1");
+                    addHistoryColumn(connection, statement, "world", "VARCHAR(64) NULL");
+                    addHistoryColumn(connection, statement, "xp_level", "INT NOT NULL DEFAULT 0");
+                    addHistoryColumn(connection, statement, "payload", blobType() + " NULL");
                 }
                 return null;
             });
@@ -601,13 +612,20 @@ public abstract class SqlDatabase implements DatabaseManager {
         }
     }
 
+    private void addHistoryColumn(Connection connection, Statement statement, String column, String definition) throws SQLException {
+        try (ResultSet columns = connection.getMetaData().getColumns(null, null, "shinventorypages_history", column)) {
+            if (columns.next()) return;
+        }
+        statement.execute("ALTER TABLE shinventorypages_history ADD COLUMN " + column + " " + definition);
+        plugin.getLogger().info("Colonne '" + column + "' ajoutée à shinventorypages_history.");
+    }
+
     @Override
-    public long insertHistory(HistoryRecord record, int keep) throws Exception {
+    public long insertHistory(HistoryRecord record) throws Exception {
         return withConnection(connection -> {
-            long id;
             try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO shinventorypages_history (uuid, created, reason, current_page, max_pages, slots, items, hash, data)"
-                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
+                "INSERT INTO shinventorypages_history (uuid, created, reason, current_page, max_pages, slots, items, hash, data,"
+                    + " fmt, world, xp_level, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS)) {
                 ps.setString(1, record.uuid().toString());
                 ps.setLong(2, record.created());
                 ps.setString(3, record.reason());
@@ -617,26 +635,16 @@ public abstract class SqlDatabase implements DatabaseManager {
                 ps.setInt(7, record.items());
                 ps.setString(8, record.hash());
                 ps.setString(9, record.data());
+                ps.setInt(10, record.format());
+                ps.setString(11, record.world());
+                ps.setInt(12, record.xpLevel());
+                ps.setBytes(13, record.payload());
                 ps.executeUpdate();
                 try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Identifiant de la copie non rendu");
-                    id = keys.getLong(1);
+                    if (!keys.next()) throw new SQLException("Identifiant de la sauvegarde non rendu");
+                    return keys.getLong(1);
                 }
             }
-            // Seules les « keep » copies les plus récentes de ce moment restent. Table dérivée : MariaDB refuse de lire
-            // directement la table qu'il modifie ; moins de « keep » copies, la sous-requête est vide et rien ne part
-            try (PreparedStatement ps = connection.prepareStatement(
-                "DELETE FROM shinventorypages_history WHERE uuid = ? AND reason = ? AND id < (SELECT oldest FROM ("
-                    + "SELECT id AS oldest FROM shinventorypages_history WHERE uuid = ? AND reason = ?"
-                    + " ORDER BY id DESC LIMIT 1 OFFSET ?) kept)")) {
-                ps.setString(1, record.uuid().toString());
-                ps.setString(2, record.reason());
-                ps.setString(3, record.uuid().toString());
-                ps.setString(4, record.reason());
-                ps.setInt(5, Math.max(0, keep - 1));
-                ps.executeUpdate();
-            }
-            return id;
         });
     }
 
@@ -654,19 +662,50 @@ public abstract class SqlDatabase implements DatabaseManager {
     }
 
     @Override
+    public List<Retention.Row> historyRows(UUID uuid) throws Exception {
+        return withConnection(connection -> {
+            List<Retention.Row> rows = new ArrayList<>();
+            try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT id, reason, created FROM shinventorypages_history WHERE uuid = ?")) {
+                ps.setString(1, uuid.toString());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) rows.add(new Retention.Row(rs.getLong(1), rs.getString(2), rs.getLong(3)));
+                }
+            }
+            return rows;
+        });
+    }
+
+    @Override
+    public void deleteHistory(List<Long> ids) throws Exception {
+        if (ids.isEmpty()) return;
+        withConnection(connection -> {
+            try (PreparedStatement ps = connection.prepareStatement("DELETE FROM shinventorypages_history WHERE id = ?")) {
+                for (long id : ids) {
+                    ps.setLong(1, id);
+                    ps.addBatch();
+                }
+                ps.executeBatch();
+            }
+            return null;
+        });
+    }
+
+    @Override
     public List<HistoryRecord> listHistory(UUID uuid, int offset, int limit) throws Exception {
         return withConnection(connection -> {
             List<HistoryRecord> records = new ArrayList<>();
             try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT id, created, reason, current_page, max_pages, slots, items, hash FROM shinventorypages_history"
-                    + " WHERE uuid = ? ORDER BY id DESC LIMIT ? OFFSET ?")) {
+                "SELECT id, created, reason, current_page, max_pages, slots, items, hash, fmt, world, xp_level"
+                    + " FROM shinventorypages_history WHERE uuid = ? ORDER BY id DESC LIMIT ? OFFSET ?")) {
                 ps.setString(1, uuid.toString());
                 ps.setInt(2, limit);
                 ps.setInt(3, offset);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         records.add(new HistoryRecord(rs.getLong(1), uuid, rs.getLong(2), rs.getString(3), rs.getInt(4),
-                            rs.getInt(5), rs.getInt(6), rs.getInt(7), rs.getString(8), null));
+                            rs.getInt(5), rs.getInt(6), rs.getInt(7), rs.getString(8), null, rs.getInt(9), rs.getString(10),
+                            rs.getInt(11), null));
                     }
                 }
             }
@@ -678,13 +717,14 @@ public abstract class SqlDatabase implements DatabaseManager {
     public HistoryRecord loadHistory(long id) throws Exception {
         return withConnection(connection -> {
             try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT uuid, created, reason, current_page, max_pages, slots, items, hash, data"
+                "SELECT uuid, created, reason, current_page, max_pages, slots, items, hash, data, fmt, world, xp_level, payload"
                     + " FROM shinventorypages_history WHERE id = ?")) {
                 ps.setLong(1, id);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return null;
                     return new HistoryRecord(id, UUID.fromString(rs.getString(1)), rs.getLong(2), rs.getString(3), rs.getInt(4),
-                        rs.getInt(5), rs.getInt(6), rs.getInt(7), rs.getString(8), rs.getString(9));
+                        rs.getInt(5), rs.getInt(6), rs.getInt(7), rs.getString(8), rs.getString(9), rs.getInt(10),
+                        rs.getString(11), rs.getInt(12), rs.getBytes(13));
                 }
             }
         });

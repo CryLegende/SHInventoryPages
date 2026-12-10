@@ -545,6 +545,25 @@ public class ConfigManager {
         return messages.getStringList(key);
     }
 
+    /** Comme {@link #getRawMessage(String)}, avec des remplacements par paires (« %player% », nom). */
+    public String getRawMessage(String key, String... replacements) {
+        return replace(getRawMessage(key), replacements);
+    }
+
+    /** Comme {@link #getRawMessageList(String)}, avec des remplacements par paires. */
+    public List<String> getRawMessageList(String key, String... replacements) {
+        List<String> lines = new java.util.ArrayList<>();
+        for (String line : messages.getStringList(key)) lines.add(replace(line, replacements));
+        return lines;
+    }
+
+    private static String replace(String text, String... replacements) {
+        for (int i = 0; i + 1 < replacements.length; i += 2) {
+            if (replacements[i] != null && replacements[i + 1] != null) text = text.replace(replacements[i], replacements[i + 1]);
+        }
+        return text;
+    }
+
     public boolean isPapiEnabled() {
         return config.getBoolean("placeholders.enabled", true);
     }
@@ -559,7 +578,7 @@ public class ConfigManager {
         return config.getBoolean("history.enabled", true);
     }
 
-    /** Copies gardées par joueur pour un moment donné (join, quit, death, periodic, operation, restore) ; 0 = aucune. */
+    /** Sauvegardes gardées par joueur pour une cause (join, quit, world, death, periodic, manual, operation, restore) ; 0 = aucune. */
     public int getHistoryMaxCopies(String moment) {
         return Math.max(0, config.getInt("history.max_copies." + moment, 18));
     }
@@ -582,6 +601,11 @@ public class ConfigManager {
     /** Objet d'un bouton des menus de l'historique (history.materials.&lt;name&gt;). */
     public Material getHistoryMaterial(String name, Material fallback) {
         return material("history.materials." + name, fallback);
+    }
+
+    /** Longueur maximale de la justification d'une restauration. */
+    public int getHistoryJustificationMax() {
+        return Math.max(10, Math.min(256, config.getInt("history.justification_max_length", 120)));
     }
 
     public String getHistoryDateFormat() {

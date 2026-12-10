@@ -335,27 +335,43 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         this.history = history;
     }
 
-    /** Copie de toutes les pages du joueur dans l'historique ; la page portée doit avoir été capturée juste avant. */
-    private void recordHistory(PlayerInventoryData data, PageHistory.Reason reason) {
+    /** Sauvegarde du joueur dans l'historique ; la page portée doit avoir été capturée juste avant. Sur son fil. */
+    private void recordHistory(Player player, PlayerInventoryData data, PageHistory.Reason reason) {
         PageHistory pageHistory = history;
         if (pageHistory == null || !pageHistory.isEnabled()) return;
-        if (reason != PageHistory.Reason.RESTORE && !data.hasStoredContent()) return;
-        pageHistory.record(data, data.copyAllPages(), reason);
+        pageHistory.record(player, data, data.copyAllPages(), reason);
     }
 
-    /** Copie périodique (history.periodic_minutes) des joueurs chargés ; une copie identique à la précédente n'est pas gardée. */
+    /** Changement de monde : sauvegarde de ce que le joueur porte à son arrivée (tick suivant l'événement). */
+    public void recordWorldChange(Player player) {
+        PlayerInventoryData data = cache.get(player.getUniqueId());
+        if (data == null || switching.contains(player.getUniqueId()) || player.isDead()) return;
+        captureLive(player, data);
+        recordHistory(player, data, PageHistory.Reason.WORLD);
+    }
+
+    /** Sauvegarde demandée par le staff ; faux si le joueur n'est pas chargé ou en plein changement de page. */
+    public boolean recordManual(Player player) {
+        PlayerInventoryData data = cache.get(player.getUniqueId());
+        if (data == null || switching.contains(player.getUniqueId()) || player.isDead()) return false;
+        captureLive(player, data);
+        recordHistory(player, data, PageHistory.Reason.MANUAL);
+        return true;
+    }
+
+    /** Sauvegarde périodique (history.periodic_minutes) des joueurs chargés ; une sauvegarde identique à la précédente n'est pas gardée. */
     public void recordPeriodicHistory() {
         int index = 0;
         for (UUID uuid : new ArrayList<>(cache.keySet())) {
             PlayerInventoryData known = cache.get(uuid);
-            if (known == null || !known.hasStoredContent()) continue;
+            if (known == null) continue;
             // Étalées sur une seconde, comme la sauvegarde automatique
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 PlayerInventoryData data = cache.get(uuid);
                 Player player = Bukkit.getPlayer(uuid);
                 if (data == null || player == null || switching.contains(uuid) || player.isDead()) return;
                 captureLive(player, data);
-                recordHistory(data, PageHistory.Reason.PERIODIC);
+                recordHistory(player, data, PageHistory.Reason.PERIODIC);
             }, index++ % 20);
         }
     }
@@ -555,7 +571,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (leftHidden) leftovers.addAll(leaveHiddenPage(player, data));
         updateSwitcherItem(player);
         storeOrKeep(player, leftovers, "objets rendus au chargement");
-        recordHistory(data, PageHistory.Reason.JOIN);
+        recordHistory(player, data, PageHistory.Reason.JOIN);
         // Changement forcé de page : fichier joueur et base ensemble
         if (leftHidden) alignedSave(player, data);
         // Pages reprises d'un fichier de secours : écrites tout de suite (réessayée comme une fin de session) ; chaque
@@ -665,7 +681,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         // Capture avant de quitter le cache : un excédent corrigé peut encore être rangé dans les autres pages
         if (data != null) {
             captureLive(player, data);
-            recordHistory(data, PageHistory.Reason.QUIT);
+            recordHistory(player, data, PageHistory.Reason.QUIT);
         }
         PageHistory pageHistory = history;
         if (pageHistory != null) pageHistory.forget(uuid);
@@ -1253,7 +1269,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         for (Map.Entry<UUID, PlayerInventoryData> entry : cache.entrySet()) {
             Player player = Bukkit.getPlayer(entry.getKey());
             if (player != null) captureLive(player, entry.getValue());
-            if (shuttingDown) recordHistory(entry.getValue(), PageHistory.Reason.QUIT);
+            if (shuttingDown && player != null) recordHistory(player, entry.getValue(), PageHistory.Reason.QUIT);
             pending.add(submitSave(entry.getValue(), false, false));
         }
         return pending;
@@ -2116,7 +2132,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (pageHistory != null && pageHistory.isEnabled()) {
             Map<Integer, ItemStack[]> pages = data.copyAllPages();
             pages.put(data.getCurrentPage(), readLive(player.getInventory()));
-            pageHistory.record(data, pages, PageHistory.Reason.DEATH);
+            pageHistory.record(player, data, pages, PageHistory.Reason.DEATH);
         }
         if (event.getKeepInventory()) return;
         switch (deathMode) {
@@ -2694,7 +2710,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             if (page != null && !isEmptyPage(page)) targets.add(n);
         }
         if (targets.isEmpty()) return 0;
-        recordHistory(data, PageHistory.Reason.OPERATION);
+        recordHistory(player, data, PageHistory.Reason.OPERATION);
         PlayerInventory inv = player.getInventory();
         ItemStack[] wornContents = readLive(inv);
         ItemStack switcher = inv.getItem(switcherSlot);
@@ -2767,34 +2783,103 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     // =========================================================================
-    //  RESTAURATION D'UNE COPIE DE L'HISTORIQUE
+    //  RESTAURATION D'UNE SAUVEGARDE
     // =========================================================================
 
-    /** Issue d'une restauration de page demandée par le staff. */
-    public enum RestoreResult {DONE, WORN_PAGE_OFFLINE, NETWORK_OFFLINE, LOADING, BUSY, FAILED}
+    /** Issue d'une restauration demandée par le staff : le joueur doit être connecté ici. */
+    public enum RestoreResult {DONE, OFFLINE, BUSY, FAILED}
+
+    /** Ce que la restauration remplace chez le joueur. */
+    @FunctionalInterface
+    private interface Restoration {
+        void apply(Player player, PlayerInventoryData data);
+    }
+
+    /** Page {@code page} remplacée par celle d'une sauvegarde (dans l'inventaire porté si c'est la page portée). */
+    public CompletableFuture<RestoreResult> restorePage(UUID uuid, int page, ItemStack[] contents) {
+        ItemStack[] copy = pageCopy(contents);
+        return restore(uuid, "la page " + page, (player, data) -> {
+            List<ItemStack> displaced = takeSwitcherSlot(copy);
+            if (page == data.getCurrentPage()) {
+                writeLive(player.getInventory(), copy);
+                player.updateInventory();
+                captureLive(player, data);
+            } else {
+                data.replaceStoredPage(page, copy);
+            }
+            storeOrKeep(player, displaced, "restauration de la page " + page);
+        });
+    }
 
     /**
-     * Remplace la page {@code page} d'un joueur par une copie de l'historique. L'état actuel de toutes ses pages est
-     * d'abord gardé dans l'historique (restauration réversible). Joueur connecté ici : la page est remplacée dans
-     * ses données (dans son inventaire porté si c'est la page qu'il porte) puis écrite. Joueur hors ligne : la page
-     * est écrite en base, sauf la page qu'il portait (elle vit dans son fichier joueur Minecraft) ; refusé en mode
-     * réseau, où il peut être connecté sur un autre serveur. Thread principal ; le résultat arrive sur le thread
-     * principal.
+     * Inventaire porté remplacé par celui d'une sauvegarde : les 36 emplacements de la page portée, et l'armure et la
+     * main secondaire quand la sauvegarde les a ({@code armor} non null). Les pages rangées ne sont pas touchées.
      */
-    public CompletableFuture<RestoreResult> restorePage(UUID uuid, int page, ItemStack[] contents) {
+    public CompletableFuture<RestoreResult> restoreWorn(UUID uuid, ItemStack[] contents, ItemStack[] armor, ItemStack offHand) {
+        ItemStack[] copy = pageCopy(contents);
+        ItemStack[] armorCopy = armor == null ? null : new ItemStack[4];
+        if (armorCopy != null) {
+            for (int i = 0; i < 4 && i < armor.length; i++) armorCopy[i] = armor[i] != null && !armor[i].isEmpty() ? armor[i].clone() : null;
+        }
+        ItemStack offCopy = offHand != null && !offHand.isEmpty() ? offHand.clone() : null;
+        return restore(uuid, "l'inventaire porté", (player, data) -> {
+            List<ItemStack> displaced = takeSwitcherSlot(copy);
+            PlayerInventory inv = player.getInventory();
+            writeLive(inv, copy);
+            if (armorCopy != null) {
+                inv.setArmorContents(armorCopy);
+                inv.setItemInOffHand(offCopy);
+            }
+            player.updateInventory();
+            captureLive(player, data);
+            storeOrKeep(player, displaced, "restauration de l'inventaire porté");
+        });
+    }
+
+    /** Coffre de l'End remplacé par celui d'une sauvegarde. */
+    public CompletableFuture<RestoreResult> restoreEnderChest(UUID uuid, ItemStack[] contents) {
+        ItemStack[] copy = new ItemStack[27];
+        for (int i = 0; i < copy.length && i < contents.length; i++) copy[i] = contents[i] != null && !contents[i].isEmpty() ? contents[i].clone() : null;
+        return restore(uuid, "le coffre de l'End", (player, data) -> player.getEnderChest().setContents(copy));
+    }
+
+    /** Niveau et progression d'expérience remplacés par ceux d'une sauvegarde. */
+    public CompletableFuture<RestoreResult> restoreExperience(UUID uuid, int level, float progress) {
+        return restore(uuid, "l'expérience", (player, data) -> {
+            player.setLevel(Math.max(0, level));
+            player.setExp(Math.max(0f, Math.min(0.999f, progress)));
+        });
+    }
+
+    private static ItemStack[] pageCopy(ItemStack[] contents) {
         ItemStack[] copy = new ItemStack[PAGE_SIZE];
         for (int i = 0; i < PAGE_SIZE && i < contents.length; i++) {
             copy[i] = contents[i] != null && !contents[i].isEmpty() ? contents[i].clone() : null;
         }
+        return copy;
+    }
+
+    /** Un objet sauvegardé sur l'emplacement du sélecteur n'est jamais perdu : retiré de la copie, il est rangé ailleurs ensuite. */
+    private List<ItemStack> takeSwitcherSlot(ItemStack[] copy) {
+        List<ItemStack> displaced = new ArrayList<>();
+        if (copy[switcherSlot] != null && !isSwitcherItem(copy[switcherSlot])) displaced.add(copy[switcherSlot]);
+        copy[switcherSlot] = null;
+        return displaced;
+    }
+
+    /**
+     * Restauration d'un joueur connecté, sur le thread principal (le clic du staff arrive sur le fil de son monde ;
+     * le joueur visé peut être dans un autre) : son état actuel est d'abord gardé dans l'historique (cause « avant
+     * une restauration »), puis remplacé, jamais complété : rien n'est dupliqué. Écrit en base dans la foulée.
+     */
+    private CompletableFuture<RestoreResult> restore(UUID uuid, String what, Restoration restoration) {
         CompletableFuture<RestoreResult> result = new CompletableFuture<>();
-        // Le clic du staff arrive sur le fil de son monde (mondes tiqués en parallèle) : les pages et l'inventaire du
-        // joueur visé, peut-être dans un autre monde, ne sont touchés que depuis le thread principal du serveur
         try {
             Bukkit.getScheduler().runTask(plugin, () -> {
                 try {
-                    restorePageNow(uuid, page, copy, result);
+                    result.complete(restoreNow(uuid, what, restoration));
                 } catch (RuntimeException e) {
-                    plugin.getLogger().log(Level.SEVERE, "Restauration de la page " + page + " de " + uuid + " échouée", e);
+                    plugin.getLogger().log(Level.SEVERE, "Restauration de " + what + " de " + uuid + " échouée", e);
                     result.complete(RestoreResult.FAILED);
                 }
             });
@@ -2804,70 +2889,18 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         return result;
     }
 
-    private void restorePageNow(UUID uuid, int page, ItemStack[] copy, CompletableFuture<RestoreResult> result) {
+    private RestoreResult restoreNow(UUID uuid, String what, Restoration restoration) {
         Player player = Bukkit.getPlayer(uuid);
+        if (player == null) return RestoreResult.OFFLINE;
         PlayerInventoryData data = cache.get(uuid);
-        if (player != null && data != null) {
-            // Pages figées (parcours, monde interdit) : l'inventaire porté appartient à un autre plugin, qui le remettra
-            if (switching.contains(uuid) || player.isDead() || !pagesOpen(player)) {
-                result.complete(RestoreResult.BUSY);
-                return;
-            }
-            captureLive(player, data);
-            recordHistory(data, PageHistory.Reason.RESTORE);
-            List<ItemStack> displaced = new ArrayList<>();
-            if (copy[switcherSlot] != null && !isSwitcherItem(copy[switcherSlot])) displaced.add(copy[switcherSlot]);
-            copy[switcherSlot] = null;
-            if (page == data.getCurrentPage()) {
-                writeLive(player.getInventory(), copy);
-                player.updateInventory();
-                captureLive(player, data);
-            } else {
-                data.replaceStoredPage(page, copy);
-            }
-            storeOrKeep(player, displaced, "restauration de la page " + page);
-            plugin.getLogger().warning("Page " + page + " de " + player.getName() + " restaurée depuis l'historique");
-            alignedSave(player, data);
-            result.complete(RestoreResult.DONE);
-            return;
-        }
-        if (player != null || loadTokens.containsKey(uuid)) {
-            result.complete(RestoreResult.LOADING);
-            return;
-        }
-        if (network != null) {
-            result.complete(RestoreResult.NETWORK_OFFLINE);
-            return;
-        }
-        int maxPossible = config.getMaxPossiblePages();
-        queueDb(uuid, () -> {
-            DatabaseManager db = plugin.getDatabaseManager();
-            PlayerInventoryData stored = db.load(uuid, maxPossible);
-            try {
-                PlayerInventoryData offline = stored != null ? stored : new PlayerInventoryData(uuid, maxPossible);
-                // Sans ligne en base, le joueur porte la page 1
-                if (offline.getCurrentPage() == page) return RestoreResult.WORN_PAGE_OFFLINE;
-                PageHistory pageHistory = history;
-                if (pageHistory != null && pageHistory.isEnabled()) {
-                    pageHistory.record(offline, offline.copyAllPages(), PageHistory.Reason.RESTORE);
-                }
-                offline.replaceStoredPage(page, copy);
-                db.save(offline.snapshot());
-                return RestoreResult.DONE;
-            } finally {
-                db.forget(uuid);
-            }
-        }).whenComplete((outcome, error) -> {
-            if (error != null) {
-                plugin.getLogger().log(Level.SEVERE, "Restauration de la page " + page + " de " + uuid + " échouée", error);
-                result.complete(RestoreResult.FAILED);
-            } else {
-                if (outcome == RestoreResult.DONE) {
-                    plugin.getLogger().warning("Page " + page + " de " + uuid + " (hors ligne) restaurée depuis l'historique");
-                }
-                result.complete(outcome);
-            }
-        });
+        // Pages figées (parcours, monde interdit) : l'inventaire porté appartient à un autre plugin, qui le remettra
+        if (data == null || switching.contains(uuid) || player.isDead() || !pagesOpen(player)) return RestoreResult.BUSY;
+        captureLive(player, data);
+        recordHistory(player, data, PageHistory.Reason.RESTORE);
+        restoration.apply(player, data);
+        plugin.getLogger().warning("Restauration de " + what + " de " + player.getName() + " depuis l'historique");
+        alignedSave(player, data);
+        return RestoreResult.DONE;
     }
 
     @Override

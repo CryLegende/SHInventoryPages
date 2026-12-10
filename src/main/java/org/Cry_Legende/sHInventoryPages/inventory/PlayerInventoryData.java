@@ -529,17 +529,6 @@ public class PlayerInventoryData {
         return parts;
     }
 
-    /** Vrai si une page autre que la page portée (cachée comprise) contient un objet. */
-    public boolean hasStoredContent() {
-        for (Map.Entry<Integer, ItemStack[]> entry : pages.entrySet()) {
-            if (entry.getKey() == currentPage) continue;
-            for (ItemStack item : entry.getValue()) {
-                if (item != null && !item.isEmpty()) return true;
-            }
-        }
-        return false;
-    }
-
     /** Copie indépendante de toutes les pages lisibles (cachées comprises), objets clonés : historique des pages. */
     public Map<Integer, ItemStack[]> copyAllPages() {
         Map<Integer, ItemStack[]> copy = new HashMap<>();

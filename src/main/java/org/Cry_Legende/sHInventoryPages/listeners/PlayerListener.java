@@ -67,7 +67,11 @@ public class PlayerListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onPlayerChangedWorld(PlayerChangedWorldEvent event) {
-        nextTick(event.getPlayer(), manager::updateSwitcherItem);
+        // Au tick suivant : les plugins qui changent l'inventaire à l'arrivée dans un monde ont fini
+        nextTick(event.getPlayer(), player -> {
+            manager.updateSwitcherItem(player);
+            manager.recordWorldChange(player);
+        });
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
