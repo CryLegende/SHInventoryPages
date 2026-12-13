@@ -17,9 +17,6 @@ import org.Cry_Legende.sHInventoryPages.listeners.OverflowListener;
 import org.Cry_Legende.sHInventoryPages.listeners.PlayerListener;
 import org.Cry_Legende.sHInventoryPages.menu.PageNameDialog;
 import org.Cry_Legende.sHInventoryPages.menu.PagesMenu;
-import org.Cry_Legende.sHInventoryPages.network.NetworkLink;
-import org.Cry_Legende.sHInventoryPages.network.NetworkSync;
-import org.Cry_Legende.sHInventoryPages.network.ShNetworkLink;
 import org.Cry_Legende.sHInventoryPages.placeholders.SHPlaceholders;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
@@ -30,7 +27,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jetbrains.annotations.Nullable;
 
-import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -84,7 +80,6 @@ public final class SHInventoryPages extends JavaPlugin {
             this.pageHistory = new PageHistory(this);
             pageHistory.start();
             inventoryManager.setHistory(pageHistory);
-            enableNetwork();
             hookProtections();
             registerListeners();
             registerCommands();
@@ -102,31 +97,6 @@ public final class SHInventoryPages extends JavaPlugin {
         startTasks();
 
         syncPlaceholders();
-    }
-
-    /**
-     * Passe en mode réseau si SHNetwork est installé et que 'reseau.actif' est vrai : les pages sont alors partagées
-     * avec les autres serveurs par la base (version de session, sauvegarde de départ attendue par l'arrivée). Les
-     * classes qui touchent à SHNetwork ne sont chargées qu'ici : sans lui, le plugin se comporte exactement comme avant.
-     */
-    private void enableNetwork() {
-        if (!configManager.isNetworkEnabled()) return;
-        if (!Bukkit.getPluginManager().isPluginEnabled("SHNetwork")) return;
-        try {
-            NetworkLink link = ShNetworkLink.open();
-            if (!databaseManager.enableNetwork(link.serverName())) {
-                getLogger().severe("SHNetwork présent mais cette base ne peut pas être partagée entre serveurs (type "
-                    + configManager.getDatabaseType() + ") : les pages restent locales à ce serveur.");
-                return;
-            }
-            NetworkSync sync = new NetworkSync(this, link,
-                Duration.ofSeconds(configManager.getNetworkWaitSeconds()), configManager.getNetworkSyncWaitSeconds());
-            inventoryManager.setNetwork(sync);
-            sync.start(inventoryManager::departureFuture);
-            getLogger().info("SHNetwork détecté : pages partagées avec les autres serveurs (serveur " + link.serverName() + ").");
-        } catch (Exception | LinkageError e) {
-            getLogger().log(Level.SEVERE, "SHNetwork présent mais inutilisable, pages locales à ce serveur : " + e);
-        }
     }
 
     /**
@@ -318,7 +288,7 @@ public final class SHInventoryPages extends JavaPlugin {
 
     /**
      * /shinventorypages reload : réglages, messages, objets et tâches. Un fichier invalide annule tout (exception).
-     * Le type et l'accès à la base, et la section reseau, demandent un redémarrage.
+     * Le type et l'accès à la base demandent un redémarrage.
      */
     public void reloadPluginConfig() throws ConfigManager.ConfigException {
         if (!fullyEnabled) return;

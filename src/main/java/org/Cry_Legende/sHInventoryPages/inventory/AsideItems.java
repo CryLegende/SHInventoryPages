@@ -40,8 +40,6 @@ final class AsideItems {
     private static final class Entry {
         /** Piles en attente, dans l'ordre d'arrivée. Touchées sous le verrou de l'entrée. */
         final List<ItemStack> stacks = new ArrayList<>();
-        /** Version de session du chargement (mode réseau), -1 sinon. */
-        final long epoch;
         /** Version de la liste, changée à chaque ajout ou retrait. */
         long version;
         /** Dernière version mise dans la file d'écriture. */
@@ -49,16 +47,15 @@ final class AsideItems {
         /** Dernière version confirmée en base. */
         long written;
 
-        Entry(long epoch, long version) {
-            this.epoch = epoch;
+        Entry(long version) {
             this.version = version;
             this.queued = version;
             this.written = version;
         }
     }
 
-    /** Copie d'une liste à écrire, avec sa version et la version de session qui l'a produite. */
-    record Pending(UUID uuid, List<ItemStack> stacks, long version, long epoch) {
+    /** Copie d'une liste à écrire, avec sa version. */
+    record Pending(UUID uuid, List<ItemStack> stacks, long version) {
     }
 
     private final Map<UUID, Entry> entries = new ConcurrentHashMap<>();
@@ -69,8 +66,8 @@ final class AsideItems {
      *
      * @return la version de la liste
      */
-    long loaded(UUID uuid, List<ItemStack> stacks, long epoch, boolean dirty) {
-        Entry entry = new Entry(epoch, nextVersion());
+    long loaded(UUID uuid, List<ItemStack> stacks, boolean dirty) {
+        Entry entry = new Entry(nextVersion());
         if (dirty) {
             entry.queued = 0L;
             entry.written = 0L;
@@ -226,7 +223,7 @@ final class AsideItems {
             entry.queued = entry.version;
             List<ItemStack> copy = new ArrayList<>(entry.stacks.size());
             for (ItemStack stack : entry.stacks) copy.add(stack.clone());
-            return new Pending(uuid, copy, entry.version, entry.epoch);
+            return new Pending(uuid, copy, entry.version);
         }
     }
 
@@ -268,7 +265,7 @@ final class AsideItems {
                 if (entry.written >= entry.version) continue;
                 List<ItemStack> copy = new ArrayList<>(entry.stacks.size());
                 for (ItemStack stack : entry.stacks) copy.add(stack.clone());
-                out.add(new Pending(e.getKey(), copy, entry.version, entry.epoch));
+                out.add(new Pending(e.getKey(), copy, entry.version));
             }
         }
         return out;

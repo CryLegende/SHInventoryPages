@@ -32,12 +32,6 @@ import java.util.logging.Level;
  *
  * <p>Les pages obtenues par un joueur en plus des pages de base sont une ligne de {@code shinventorypages_extra_pages}
  * (uuid, extra_pages), lue avec ses pages et changée par /shinventorypages pages.</p>
- *
- * <p>Mode réseau (plusieurs serveurs sur la même base) : chaque chargement prend une version de session
- * ({@code shinventorypages_sync.version}, augmentée dans la même transaction que la lecture des pages) et chaque
- * écriture vérifie, sous verrou de ligne, que cette version est toujours la dernière. Une écriture d'un serveur
- * dépassé, qui arriverait après que l'autre serveur a repris le joueur, est donc refusée au lieu d'écraser les
- * pages les plus récentes.</p>
  */
 public abstract class SqlDatabase implements DatabaseManager {
 
@@ -46,10 +40,6 @@ public abstract class SqlDatabase implements DatabaseManager {
     private final Map<UUID, Map<Integer, String>> stored = new ConcurrentHashMap<>();
     /** Page courante telle qu'elle est en base. */
     private final Map<UUID, Integer> storedCurrentPage = new ConcurrentHashMap<>();
-    /** Mode réseau : version de session prise au chargement de chaque joueur chargé. */
-    private final Map<UUID, Long> epochs = new ConcurrentHashMap<>();
-    /** Mode réseau : ce que le dernier chargement a trouvé, repris une seule fois par le gestionnaire. */
-    private final Map<UUID, NetworkLoad> networkLoads = new ConcurrentHashMap<>();
     /** Réglages des pages lus par le dernier chargement de chaque joueur, repris une seule fois par le gestionnaire. */
     private final Map<UUID, Map<Integer, PageSettingsRow>> loadedSettings = new ConcurrentHashMap<>();
     /** Pages obtenues lues par le dernier chargement de chaque joueur, reprises une seule fois par le gestionnaire. */
@@ -60,9 +50,6 @@ public abstract class SqlDatabase implements DatabaseManager {
     private final Map<UUID, java.util.Optional<List<ItemStack>>> loadedAside = new ConcurrentHashMap<>();
     /** La table des objets mis de côté existe : sinon rien n'est mis de côté. */
     private volatile boolean asideTable;
-    /** Mode réseau (voir {@link #enableNetwork}) : base partagée par plusieurs serveurs. */
-    protected volatile boolean network;
-    protected volatile String serverName = "";
 
     protected SqlDatabase(SHInventoryPages plugin) {
         this.plugin = plugin;
@@ -118,7 +105,6 @@ public abstract class SqlDatabase implements DatabaseManager {
         Map<Integer, String> rows = new HashMap<>();
         Integer[] currentPage = {null};
         int[] extraPages = {0};
-        NetworkLoad[] claimed = {null};
         SqlWork<Void> reads = connection -> {
             // Lue avec les pages : un chargement sans elle afficherait un mauvais nombre de pages, il échoue plutôt
             extraPages[0] = readExtraPages(connection, uuid, "");
@@ -144,19 +130,7 @@ public abstract class SqlDatabase implements DatabaseManager {
             }
             return null;
         };
-        if (!network) {
-            withConnection(reads);
-        } else {
-            // La version de session est prise dans la même transaction que la lecture : ce qui est lu est ce que le
-            // serveur précédent a validé, et une écriture de celui-ci qui arriverait après serait refusée
-            withConnection(connection -> inTransaction(connection, () -> {
-                claimed[0] = claim(connection, uuid);
-                reads.run(connection);
-                return null;
-            }));
-            epochs.put(uuid, claimed[0].epoch());
-            networkLoads.put(uuid, claimed[0]);
-        }
+        withConnection(reads);
         loadedExtraPages.put(uuid, extraPages[0]);
         // Hors de la transaction des pages : des réglages illisibles ne font jamais échouer leur chargement
         loadedSettings.put(uuid, readSettings(uuid));
@@ -214,7 +188,6 @@ public abstract class SqlDatabase implements DatabaseManager {
             boolean autoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
             try {
-                if (network) verifySession(connection, uuid, snapshot.getEpoch());
                 if (!changed.isEmpty()) {
                     try (PreparedStatement ps = connection.prepareStatement(upsertPageSql())) {
                         for (Integer page : changed) {
@@ -253,8 +226,6 @@ public abstract class SqlDatabase implements DatabaseManager {
         stored.remove(uuid);
         storedCurrentPage.remove(uuid);
         loadedAside.remove(uuid);
-        epochs.remove(uuid);
-        networkLoads.remove(uuid);
         loadedSettings.remove(uuid);
         loadedExtraPages.remove(uuid);
     }
@@ -431,13 +402,11 @@ public abstract class SqlDatabase implements DatabaseManager {
     }
 
     @Override
-    public void saveAside(UUID uuid, List<ItemStack> items, long epoch) throws Exception {
+    public void saveAside(UUID uuid, List<ItemStack> items) throws Exception {
         if (!asideTable) throw new SQLException("table shinventorypages_aside indisponible");
         // Encodage hors connexion
         String encoded = items.isEmpty() ? null : ItemCodec.encodePage(items.toArray(ItemStack[]::new), plugin.getLogger());
         withConnection(connection -> inTransaction(connection, () -> {
-            // Mode réseau : jamais par-dessus la liste d'un serveur qui a repris le joueur depuis
-            if (network) verifySession(connection, uuid, epoch);
             if (encoded == null) {
                 try (PreparedStatement ps = connection.prepareStatement("DELETE FROM shinventorypages_aside WHERE uuid = ?")) {
                     ps.setString(1, uuid.toString());
@@ -453,19 +422,6 @@ public abstract class SqlDatabase implements DatabaseManager {
             }
             return null;
         }));
-    }
-
-    // ------------------------------------------------------------------ mode réseau
-
-    @Override
-    public long sessionEpoch(UUID uuid) {
-        Long epoch = epochs.get(uuid);
-        return epoch != null ? epoch : -1L;
-    }
-
-    @Override
-    public NetworkLoad takeNetworkLoad(UUID uuid) {
-        return networkLoads.remove(uuid);
     }
 
     @FunctionalInterface
@@ -487,104 +443,6 @@ public abstract class SqlDatabase implements DatabaseManager {
         } finally {
             connection.setAutoCommit(autoCommit);
         }
-    }
-
-    /**
-     * Prend la version de session du joueur (créée à 1 s'il n'en avait pas) et relit les copies de secours de la base.
-     * Une copie n'est reprise que si elle vient de la session précédente : celle d'une session que d'autres ont
-     * dépassée depuis est mise de côté (superseded = 1), jamais reprise ni supprimée.
-     */
-    private NetworkLoad claim(Connection connection, UUID uuid) throws SQLException {
-        long epoch;
-        try (PreparedStatement ps = connection.prepareStatement(
-            "INSERT INTO shinventorypages_sync (uuid, version, server, updated) VALUES (?, 1, ?, ?) "
-                + "ON DUPLICATE KEY UPDATE version = version + 1, server = VALUES(server), updated = VALUES(updated)")) {
-            ps.setString(1, uuid.toString());
-            ps.setString(2, serverName);
-            ps.setLong(3, System.currentTimeMillis());
-            ps.executeUpdate();
-        }
-        try (PreparedStatement ps = connection.prepareStatement("SELECT version FROM shinventorypages_sync WHERE uuid = ?")) {
-            ps.setString(1, uuid.toString());
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) throw new SQLException("Version de session introuvable pour " + uuid);
-                epoch = rs.getLong(1);
-            }
-        }
-        long prior = epoch - 1;
-        List<NetworkDump> valid = new ArrayList<>();
-        List<Long> stale = new ArrayList<>();
-        try (PreparedStatement ps = connection.prepareStatement(
-            "SELECT id, epoch, data FROM shinventorypages_unsaved WHERE uuid = ? AND superseded = 0 ORDER BY id")) {
-            ps.setString(1, uuid.toString());
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    long dumpEpoch = rs.getLong(2);
-                    if (dumpEpoch > 0 && dumpEpoch != prior) stale.add(rs.getLong(1));
-                    else valid.add(new NetworkDump(rs.getLong(1), dumpEpoch, rs.getString(3)));
-                }
-            }
-        }
-        if (!stale.isEmpty()) {
-            try (PreparedStatement ps = connection.prepareStatement("UPDATE shinventorypages_unsaved SET superseded = 1 WHERE id = ?")) {
-                for (Long id : stale) {
-                    ps.setLong(1, id);
-                    ps.addBatch();
-                }
-                ps.executeBatch();
-            }
-            plugin.getLogger().severe(stale.size() + " copie(s) de secours de " + uuid + " en base datent d'une session dépassée par un"
-                + " autre serveur : mises de côté (superseded = 1), à examiner à la main");
-        }
-        return new NetworkLoad(epoch, prior, valid);
-    }
-
-    /**
-     * Dans la transaction d'écriture : la version de session de la ligne doit être celle prise au chargement. La
-     * ligne est verrouillée jusqu'à la validation, si bien qu'un autre serveur qui reprend le joueur attend la fin
-     * de cette écriture, et que celle-ci est refusée s'il a déjà repris.
-     */
-    private void verifySession(Connection connection, UUID uuid, long epoch) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement("SELECT version FROM shinventorypages_sync WHERE uuid = ? FOR UPDATE")) {
-            ps.setString(1, uuid.toString());
-            try (ResultSet rs = ps.executeQuery()) {
-                long current = rs.next() ? rs.getLong(1) : -1L;
-                if (epoch < 0 || current != epoch) {
-                    throw new SessionSupersededException("version de session " + epoch + " dépassée (base : " + current + ")");
-                }
-            }
-        }
-    }
-
-    @Override
-    public long storeDump(UUID uuid, long epoch, String yaml) throws Exception {
-        return withConnection(connection -> {
-            try (PreparedStatement ps = connection.prepareStatement(
-                "INSERT INTO shinventorypages_unsaved (uuid, epoch, server, created, superseded, data) VALUES (?, ?, ?, ?, 0, ?)",
-                Statement.RETURN_GENERATED_KEYS)) {
-                ps.setString(1, uuid.toString());
-                ps.setLong(2, epoch);
-                ps.setString(3, serverName);
-                ps.setLong(4, System.currentTimeMillis());
-                ps.setString(5, yaml);
-                ps.executeUpdate();
-                try (ResultSet keys = ps.getGeneratedKeys()) {
-                    if (!keys.next()) throw new SQLException("Identifiant de la copie de secours non rendu");
-                    return keys.getLong(1);
-                }
-            }
-        });
-    }
-
-    @Override
-    public void deleteDump(long id) throws Exception {
-        withConnection(connection -> {
-            try (PreparedStatement ps = connection.prepareStatement("DELETE FROM shinventorypages_unsaved WHERE id = ?")) {
-                ps.setLong(1, id);
-                ps.executeUpdate();
-            }
-            return null;
-        });
     }
 
     // ------------------------------------------------------------------ historique des pages

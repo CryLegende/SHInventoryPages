@@ -6,7 +6,7 @@
 
     <groupId>org.Cry_Legende</groupId>
     <artifactId>SHInventoryPages</artifactId>
-    <version>2.9.0</version>
+    <version>2.10.0</version>
     <packaging>jar</packaging>
 
     <name>SHInventoryPages</name>
@@ -130,13 +130,6 @@
             <artifactId>junit-jupiter</artifactId>
             <version>5.11.3</version>
             <scope>test</scope>
-        </dependency>
-        <!-- Facultatif à l'exécution (softdepend) : sans lui, les pages restent locales à chaque serveur -->
-        <dependency>
-            <groupId>org.Cry_Legende</groupId>
-            <artifactId>SHNetwork</artifactId>
-            <version>1.0</version>
-            <scope>provided</scope>
         </dependency>
     </dependencies>
 </project>

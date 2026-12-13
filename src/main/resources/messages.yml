@@ -13,8 +13,6 @@ usage: "&7&l« &e&lSH &8&l» &7Utilisation : &e/shinventorypages &7<&e%subcomman
 recover_stale: "&7&l« &c&lSH &8&l» &7Le joueur s'est reconnecté depuis &c%file% &7: la base est plus récente. Ajoutez &cforce &7pour écraser."
 # /shinventorypages recover (%file% = fichier de plugins/SHInventoryPages/unsaved/)
 recover_not_found: "&7&l« &c&lSH &8&l» &7Fichier de secours &c%file% &7introuvable."
-# Fichier d'une session que l'autre serveur a dépassée depuis (mode réseau) : refusé sans « force »
-recover_superseded: "&7&l« &c&lSH &8&l» &7Le fichier &c%file% &7date d'une session dépassée par un autre serveur : ses pages sont plus anciennes que celles de la base. Ajoutez &cforce &7pour écraser."
 recover_player_online: "&7&l« &c&lSH &8&l» &7Le joueur doit être &chors ligne &7pour réimporter ses pages."
 recover_done: "&7&l« &a&lSH &8&l» &7Pages de &a%file% &7réimportées en base."
 recover_failed: "&7&l« &c&lSH &8&l» &7Réimport de &c%file% &7échoué. &cVérifiez la console&7."

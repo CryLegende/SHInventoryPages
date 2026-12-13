@@ -7,12 +7,8 @@ import org.Cry_Legende.sHInventoryPages.api.event.PlayerItemsStoredEvent;
 import org.Cry_Legende.sHInventoryPages.api.event.PlayerPageSwitchEvent;
 import org.Cry_Legende.sHInventoryPages.config.ConfigManager;
 import org.Cry_Legende.sHInventoryPages.database.DatabaseManager;
-import org.Cry_Legende.sHInventoryPages.database.NetworkDump;
-import org.Cry_Legende.sHInventoryPages.database.NetworkLoad;
 import org.Cry_Legende.sHInventoryPages.database.PageSettingsRow;
-import org.Cry_Legende.sHInventoryPages.database.SessionSupersededException;
 import org.Cry_Legende.sHInventoryPages.history.PageHistory;
-import org.Cry_Legende.sHInventoryPages.network.NetworkSync;
 import org.Cry_Legende.sHInventoryPages.protection.PickupRules;
 import org.Cry_Legende.sHInventoryPages.util.ItemCodec;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;
@@ -188,15 +184,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     /** Historique des pages (copies gardées en base), null tant que le plugin ne l'a pas démarré. */
     private volatile PageHistory history;
 
-    // Mode réseau (null sur un serveur seul : rien ci-dessous ne sert alors)
-    private volatile NetworkSync network;
-    /** Joueurs dont le PlayerQuitEvent est en cours : le départ confié à SHNetwork attend le nôtre (MONITOR). */
-    private final Set<UUID> quitting = ConcurrentHashMap.newKeySet();
-    /** Écriture de départ déjà lancée, pas encore réclamée par SHNetwork. */
-    private final Map<UUID, CompletableFuture<Void>> departureResults = new ConcurrentHashMap<>();
-    /** Départ réclamé par SHNetwork avant que notre écouteur de départ soit passé. */
-    private final Map<UUID, CompletableFuture<Void>> departureWaiters = new ConcurrentHashMap<>();
-
     private record DumpRegistration(UUID uuid, PendingDump dump) {
     }
 
@@ -212,29 +199,14 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     private record PendingDump(DumpRef ref, Map<Integer, Integer> versions) {
     }
 
-    /** Copie de secours : un fichier de unsaved/ ou, en mode réseau, une ligne de shinventorypages_unsaved. */
-    private record DumpRef(File file, long rowId) {
+    /** Copie de secours : un fichier de unsaved/. */
+    private record DumpRef(File file) {
         static DumpRef of(File file) {
-            return new DumpRef(file, -1L);
-        }
-
-        static DumpRef row(long id) {
-            return new DumpRef(null, id);
-        }
-
-        boolean isRow() {
-            return file == null;
+            return new DumpRef(file);
         }
 
         String describe() {
-            return isRow() ? "ligne " + rowId + " de shinventorypages_unsaved" : file.getPath();
-        }
-    }
-
-    /** Copie de secours d'une session dépassée par un autre serveur : refusée sans « force ». */
-    private static final class SupersededDumpException extends Exception {
-        SupersededDumpException(String message) {
-            super(message);
+            return file.getPath();
         }
     }
 
@@ -398,50 +370,10 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     //  CHARGEMENT
     // =========================================================================
 
-    /** Active le mode réseau (SHNetwork présent, base partagée) : voir {@link NetworkSync}. */
-    public void setNetwork(NetworkSync network) {
-        this.network = network;
-    }
-
     public void loadPlayerData(Player player) {
         Object token = new Object();
         loadTokens.put(player.getUniqueId(), token);
         beginLoad(player, token);
-    }
-
-    /**
-     * Connexion d'un joueur. Sur un serveur seul, les pages se chargent tout de suite. En mode réseau elles
-     * attendent que le serveur de départ ait validé les siennes en base (barrière de SHNetwork) et que HuskSync ait
-     * appliqué l'inventaire porté : lire l'un ou l'autre trop tôt chargerait des pages périmées ou ferait capturer
-     * l'inventaire local périmé comme page portée. Le joueur est « en chargement » dans l'intervalle.
-     */
-    public void joinPlayer(Player player) {
-        NetworkSync sync = network;
-        if (sync == null) {
-            loadPlayerData(player);
-            return;
-        }
-        UUID uuid = player.getUniqueId();
-        departureResults.remove(uuid);
-        departureWaiters.remove(uuid);
-        Object token = new Object();
-        loadTokens.put(uuid, token);
-        sync.awaitArrival(player).whenCompleteAsync((arrival, error) -> {
-            if (!isCurrentLoad(player, token)) return;
-            if (error != null) {
-                plugin.getLogger().log(Level.WARNING, "Attente d'arrivée de " + player.getName() + " en échec, pages chargées quand même", error);
-            } else if (arrival == NetworkSync.Arrival.SYNC_FAILED) {
-                loadTokens.remove(uuid, token);
-                plugin.getLogger().severe("CRITICAL: HuskSync n'a pas appliqué l'inventaire de " + player.getName()
-                    + " dans le délai : pages non chargées, joueur déconnecté pour protéger les pages enregistrées.");
-                player.kick(MessageUtil.component(config.getMessage("load_failed_kick")));
-                return;
-            } else if (arrival == NetworkSync.Arrival.UNCONFIRMED) {
-                plugin.getLogger().warning("Départ de " + player.getName() + " non confirmé par l'autre serveur (arrêt brutal ou sauvegarde"
-                    + " incomplète) : pages chargées depuis la base telles qu'elle les a.");
-            }
-            beginLoad(player, token);
-        }, Bukkit.getScheduler().getMainThreadExecutor(plugin));
     }
 
     private void beginLoad(Player player, Object token) {
@@ -560,7 +492,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
 
         // Pages plus récentes que la base, gardées sur disque quand son dernier départ n'a pas pu être écrit
-        List<DumpRef> unsaved = applyUnsaved(player, data, plugin.getDatabaseManager().takeNetworkLoad(uuid));
+        List<DumpRef> unsaved = applyUnsaved(player, data);
 
         cache.put(uuid, data);
         // L'inventaire porté fait foi pour la page courante, même devenue cachée
@@ -648,27 +580,15 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     //  DÉCONNEXION / SAUVEGARDE
     // =========================================================================
 
-    /** Début du départ d'un joueur (PlayerQuitEvent, priorité la plus basse) : SHNetwork attendra notre écriture. */
-    public void markQuitting(UUID uuid) {
-        if (network != null) quitting.add(uuid);
-    }
-
     public void unloadPlayerData(Player player) {
         UUID uuid = player.getUniqueId();
-        try {
-            unload(player, uuid);
-        } finally {
-            quitting.remove(uuid);
-            NetworkSync sync = network;
-            if (sync != null) sync.forget(uuid);
-        }
+        unload(player, uuid);
     }
 
     private void unload(Player player, UUID uuid) {
         Player current = Bukkit.getPlayer(uuid);
         if (current != null && current != player) {
             // Objet d'une session terminée : le cache et les blocages appartiennent à la nouvelle session
-            recordDeparture(uuid, CompletableFuture.completedFuture(null));
             return;
         }
         loadTokens.remove(uuid);
@@ -701,73 +621,14 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             aside.discard(uuid);
             asideFullWarned.remove(uuid);
             forgetIfInactive(uuid);
-            recordDeparture(uuid, CompletableFuture.completedFuture(null));
             return;
         }
         // Objets mis de côté : la liste quitte la mémoire, sa dernière version passe dans la file avant les pages de fin de
-        // session ; la prochaine lecture (même file) la verra, et le départ attendu par un autre serveur la couvre
+        // session ; la prochaine lecture (même file) la verra
         AsideItems.Pending last = aside.remove(uuid);
         if (last != null) queueAsideWrite(last);
         asideFullWarned.remove(uuid);
-        recordDeparture(uuid, saveSnapshot(data, true));
-    }
-
-    // =========================================================================
-    //  DÉPART EN MODE RÉSEAU
-    // =========================================================================
-
-    /**
-     * Garde l'écriture de fin de session pour SHNetwork, dans l'ordre où les deux écouteurs de départ passent : la
-     * tâche inscrite auprès de SHNetwork ne rend un futur terminé qu'une fois cette écriture validée en base.
-     */
-    private void recordDeparture(UUID uuid, CompletableFuture<Void> saved) {
-        if (network == null) return;
-        CompletableFuture<Void> waiting = departureWaiters.remove(uuid);
-        if (waiting != null) {
-            chain(saved, waiting);
-        } else {
-            departureResults.put(uuid, saved);
-        }
-    }
-
-    private static void chain(CompletableFuture<Void> from, CompletableFuture<Void> to) {
-        from.whenComplete((ignored, error) -> {
-            if (error != null) to.completeExceptionally(error);
-            else to.complete(null);
-        });
-    }
-
-    /**
-     * Tâche de départ confiée à SHNetwork (fil principal, pendant PlayerQuitEvent ou à l'arrêt du serveur). Le futur
-     * rendu ne se termine qu'une fois les pages du joueur validées en base : c'est lui qui fait attendre l'autre
-     * serveur, qui ne lit les pages qu'ensuite.
-     *
-     * <ul>
-     *   <li>Déconnexion : l'écriture est celle de {@link #unloadPlayerData} (priorité MONITOR, après les plugins qui
-     *       rendent un inventaire au départ) ; on attend la sienne plutôt que de capturer trop tôt.</li>
-     *   <li>Arrêt du serveur : aucune déconnexion n'a encore eu lieu, mais le plugin est encore actif. La capture et
-     *       l'écriture se font ici, sans quitter le cache (l'arrêt du plugin les complète).</li>
-     * </ul>
-     */
-    public CompletableFuture<Void> departureFuture(Player player) {
-        UUID uuid = player.getUniqueId();
-        CompletableFuture<Void> done = departureResults.remove(uuid);
-        if (done != null) return done;
-        if (quitting.contains(uuid)) {
-            CompletableFuture<Void> waiting = new CompletableFuture<>();
-            departureWaiters.put(uuid, waiting);
-            // Notre écouteur a pu passer entre-temps
-            done = departureResults.remove(uuid);
-            if (done != null && departureWaiters.remove(uuid, waiting)) chain(done, waiting);
-            return waiting;
-        }
-        PlayerInventoryData data = cache.get(uuid);
-        if (data == null) return CompletableFuture.completedFuture(null);
-        captureLive(player, data);
-        // Objets mis de côté dans la file avant les pages : le futur de départ les couvre aussi
-        asideRetry.remove(uuid);
-        flushAside(Set.of(uuid));
-        return submitSave(data, false, true).future();
+        saveSnapshot(data, true);
     }
 
     /**
@@ -857,7 +718,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             }
         }
         PlayerInventoryData snapshot = data.snapshot();
-        snapshot.setEpoch(plugin.getDatabaseManager().sessionEpoch(uuid));
         Map<Integer, Integer> versions = snapshot.snapshotVersions();
         boolean critical = endOfSession || persistent;
         long retryMillis = shuttingDown ? 2_000L : critical ? endOfSessionRetryMillis : 0L;
@@ -935,11 +795,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             try {
                 plugin.getDatabaseManager().save(snapshot);
                 return;
-            } catch (SessionSupersededException e) {
-                // Un autre serveur a repris le joueur depuis ce chargement : réessayer écraserait ses pages plus récentes.
-                // La copie est gardée à part, jamais reprise toute seule.
-                if (critical) writeUnsavedFile(snapshot, e);
-                throw e;
             } catch (Exception e) {
                 boolean outOfTime = System.currentTimeMillis() + pause > deadline;
                 if (outOfTime || shuttingDown) {
@@ -962,53 +817,31 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     /**
-     * Dernier recours : les pages qui n'ont pas pu être écrites sont gardées. En mode réseau elles vont d'abord en
-     * base (table shinventorypages_unsaved), lisible par tous les serveurs ; sur un serveur seul, ou si la base ne
-     * répond pas, sur disque. Elles sont reprises automatiquement à la prochaine connexion du joueur
-     * ({@link #applyUnsaved}), ou par /shinventorypages recover pour un fichier. Une écriture refusée parce qu'un autre serveur a
-     * repris le joueur est gardée dans un fichier « .superseded », jamais reprise toute seule.
+     * Dernier recours : les pages qui n'ont pas pu être écrites sont gardées sur disque. Elles sont reprises
+     * automatiquement à la prochaine connexion du joueur ({@link #applyUnsaved}), ou par /shinventorypages recover.
      */
     private void writeUnsavedFile(PlayerInventoryData snapshot, Exception cause) {
         if (snapshot.pagesView().isEmpty() || !dumped.add(snapshot)) return;
-        boolean superseded = cause instanceof SessionSupersededException;
         try {
             YamlConfiguration yaml = new YamlConfiguration();
             yaml.set("uuid", snapshot.getUuid().toString());
             yaml.set("current_page", snapshot.getCurrentPage());
-            // Version de session qui a produit ces pages : une session plus récente d'un autre serveur les dépasse
-            if (snapshot.getEpoch() >= 0) yaml.set("epoch", snapshot.getEpoch());
             for (Map.Entry<Integer, ItemStack[]> page : snapshot.pagesView().entrySet()) {
                 yaml.set("pages." + page.getKey(), ItemCodec.encodePage(page.getValue(), plugin.getLogger()));
             }
             // Marque de fin et écriture atomique : un fichier coupé par un arrêt brutal n'est jamais pris pour vide
             yaml.set("complete", true);
-            if (network != null && !superseded) {
-                try {
-                    long id = plugin.getDatabaseManager().storeDump(snapshot.getUuid(), snapshot.getEpoch(), yaml.saveToString());
-                    dumpFiles.put(snapshot, DumpRef.row(id));
-                    plugin.getLogger().log(Level.SEVERE, "Écriture des pages de " + snapshot.getUuid() + " échouée : copie de secours gardée en base"
-                        + " (ligne " + id + " de shinventorypages_unsaved), reprise à sa prochaine connexion sur n'importe quel serveur", cause);
-                    return;
-                } catch (Exception e) {
-                    plugin.getLogger().log(Level.WARNING, "Copie de secours impossible en base, copie sur disque : " + e.getMessage());
-                }
-            }
             File folder = unsavedFolder(plugin);
             if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("cannot create " + folder);
             String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS").format(new Date());
-            File file = new File(folder, snapshot.getUuid() + "-" + stamp + (superseded ? ".superseded" : ".yml"));
+            File file = new File(folder, snapshot.getUuid() + "-" + stamp + ".yml");
             File temp = new File(folder, file.getName() + ".tmp");
             yaml.save(temp);
             java.nio.file.Files.move(temp.toPath(), file.toPath(),
                 java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             dumpFiles.put(snapshot, DumpRef.of(file));
-            if (superseded) {
-                plugin.getLogger().log(Level.SEVERE, "Pages de " + snapshot.getUuid() + " dépassées par un autre serveur (le joueur y a été"
-                    + " repris avant la fin de cette écriture) : gardées dans " + file.getPath() + ", à examiner (/shinventorypages recover <fichier> force)", cause);
-            } else {
-                plugin.getLogger().log(Level.SEVERE, "Base injoignable : pages de " + snapshot.getUuid()
-                    + " gardées dans " + file.getPath() + " (reprises à la prochaine connexion)", cause);
-            }
+            plugin.getLogger().log(Level.SEVERE, "Base injoignable : pages de " + snapshot.getUuid()
+                + " gardées dans " + file.getPath() + " (reprises à la prochaine connexion)", cause);
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "PERTE : pages de " + snapshot.getUuid()
                 + " ni écrites en base ni sur disque", e);
@@ -1020,16 +853,12 @@ public class InventoryManager implements ISHInventoryPagesAPI {
      * à son dernier départ). Lecture stricte et tout ou rien : une copie incomplète ou dont une page est illisible
      * est mise de côté (« .failed ») sans rien appliquer. Sinon ses pages remplacent celles de la base ; la page
      * courante de la copie est ignorée (l'inventaire porté enregistré par Minecraft fait foi). La copie n'est retirée
-     * (« .applied », ou ligne supprimée) qu'une fois ses pages couvertes par une écriture validée (onSaveCommitted) :
+     * (« .applied ») qu'une fois ses pages couvertes par une écriture validée (onSaveCommitted) :
      * un arrêt avant ne perd rien.
-     *
-     * <p>En mode réseau, une copie qui porte une version de session n'est reprise que si elle vient de la session
-     * précédente : celle d'une session que l'autre serveur a dépassée depuis aurait écrasé des pages plus récentes
-     * (mise de côté sous « .superseded »). Elles viennent des fichiers de ce serveur et des lignes de la base.</p>
      *
      * @return les copies appliquées
      */
-    private List<DumpRef> applyUnsaved(Player player, PlayerInventoryData data, NetworkLoad load) {
+    private List<DumpRef> applyUnsaved(Player player, PlayerInventoryData data) {
         UUID uuid = player.getUniqueId();
         List<DumpRef> applied = new ArrayList<>();
         pendingDumps.remove(uuid);
@@ -1047,40 +876,20 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                     retire(ref, ".failed", uuid);
                     continue;
                 }
-                applyDump(player, data, ref, yaml, load, applied);
-            }
-        }
-        if (load != null) {
-            for (NetworkDump dump : load.dumps()) {
-                DumpRef ref = DumpRef.row(dump.id());
-                YamlConfiguration yaml = new YamlConfiguration();
-                try {
-                    yaml.loadFromString(dump.yaml());
-                } catch (Exception e) {
-                    plugin.getLogger().log(Level.SEVERE, "Copie de secours illisible en base, laissée telle quelle : " + ref.describe(), e);
-                    continue;
-                }
-                applyDump(player, data, ref, yaml, load, applied);
+                applyDump(player, data, ref, yaml, applied);
             }
         }
         return applied;
     }
 
-    private void applyDump(Player player, PlayerInventoryData data, DumpRef ref, YamlConfiguration yaml, NetworkLoad load, List<DumpRef> applied) {
+    private void applyDump(Player player, PlayerInventoryData data, DumpRef ref, YamlConfiguration yaml, List<DumpRef> applied) {
         UUID uuid = player.getUniqueId();
         Map<Integer, ItemStack[]> decoded;
         try {
             decoded = decodeDump(yaml, true);
         } catch (Exception e) {
             plugin.getLogger().log(Level.SEVERE, "Copie de secours illisible, mise de côté sans rien appliquer : " + ref.describe(), e);
-            if (!ref.isRow()) retire(ref, ".failed", uuid);
-            return;
-        }
-        long epoch = yaml.getLong("epoch", -1L);
-        if (load != null && epoch > 0 && epoch != load.prior()) {
-            plugin.getLogger().severe("Copie de secours " + ref.describe() + " de " + player.getName() + " dépassée par un autre serveur"
-                + " (session " + epoch + ", précédente " + load.prior() + ") : non reprise");
-            if (!ref.isRow()) retire(ref, ".superseded", uuid);
+            retire(ref, ".failed", uuid);
             return;
         }
         decoded.forEach(data::replaceStoredPage);
@@ -1115,22 +924,9 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     /**
-     * Retire une copie de secours traitée : un fichier est renommé (à défaut supprimé, jamais repris deux fois), une
-     * ligne de la base est supprimée (hors du thread principal, dans la file du joueur).
+     * Retire une copie de secours traitée : le fichier est renommé (à défaut supprimé, jamais repris deux fois).
      */
     private void retire(DumpRef ref, String suffix, UUID uuid) {
-        if (ref.isRow()) {
-            queueDb(uuid, () -> {
-                plugin.getDatabaseManager().deleteDump(ref.rowId());
-                return null;
-            }).whenComplete((ignored, error) -> {
-                if (error != null) {
-                    plugin.getLogger().log(Level.SEVERE, "Copie de secours " + ref.describe() + " non supprimée : elle serait reprise à"
-                        + " la prochaine connexion, à supprimer à la main", error);
-                }
-            });
-            return;
-        }
         File file = ref.file();
         if (file.renameTo(new File(file.getPath() + suffix))) return;
         if (!file.delete()) {
@@ -1142,8 +938,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
      * /shinventorypages recover : réécrit en base les pages d'un fichier de secours, pour un joueur hors ligne qui ne s'est pas
      * reconnecté depuis (sinon la base est plus récente : refus, sauf « force »). La page courante du fichier n'est
      * pas écrite : elle vit dans l'inventaire enregistré par Minecraft ; la page courante en base devient celle du
-     * fichier, celle que représente cet inventaire. En mode réseau, un fichier d'une session dépassée par un autre
-     * serveur est refusé de même, sauf « force ».
+     * fichier, celle que représente cet inventaire.
      */
     public void recoverUnsaved(CommandSender sender, String fileName, boolean force) {
         File file = new File(unsavedFolder(plugin), fileName);
@@ -1173,19 +968,12 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             // courante en base devient celle du fichier (celle que représente l'inventaire enregistré par Minecraft)
             DatabaseManager db = plugin.getDatabaseManager();
             PlayerInventoryData stored = db.load(uuid, maxPossible);
-            NetworkLoad claim = db.takeNetworkLoad(uuid);
-            long fileEpoch = yaml.getLong("epoch", -1L);
-            if (!force && claim != null && fileEpoch > 0 && fileEpoch != claim.prior()) {
-                db.forget(uuid);
-                throw new SupersededDumpException("session " + fileEpoch + " dépassée (précédente : " + claim.prior() + ")");
-            }
             PlayerInventoryData data = stored != null ? stored : new PlayerInventoryData(uuid, maxPossible);
             // La page courante du fichier est celle que l'inventaire porté (fichier joueur) représente : elle seule
             // est sautée ; la page courante enregistrée en base peut être périmée et ne protège rien
             data.setLoadedCurrentPage(yaml.getInt("current_page", data.getCurrentPage()));
             readUnsavedFile(file, true).forEach(data::replaceStoredPage);
             PlayerInventoryData snapshot = data.snapshot();
-            snapshot.setEpoch(db.sessionEpoch(uuid));
             db.save(snapshot);
             db.forget(uuid);
             return null;
@@ -1193,8 +981,6 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             if (error == null) {
                 retire(DumpRef.of(file), ".recovered", uuid);
                 MessageUtil.sendMessage(sender, config.getMessage("recover_done", "%file%", fileName));
-            } else if (error instanceof SupersededDumpException || error.getCause() instanceof SupersededDumpException) {
-                MessageUtil.sendMessage(sender, config.getMessage("recover_superseded", "%file%", fileName));
             } else {
                 plugin.getLogger().log(Level.SEVERE, "Réimport de " + fileName + " échoué", error);
                 MessageUtil.sendMessage(sender, config.getMessage("recover_failed", "%file%", fileName));
@@ -1311,7 +1097,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 // Déjà dans la console ; la liste part sur disque juste après
             }
         }
-        for (AsideItems.Pending unwritten : aside.unconfirmed()) writeAsideFile(unwritten, false);
+        for (AsideItems.Pending unwritten : aside.unconfirmed()) writeAsideFile(unwritten);
         // Le plugin est arrêté (plus de tâche planifiée) : toutes les validations restantes sont traitées ici, celles
         // de l'arrêt comme celles arrivées juste avant, fichiers de secours couverts compris
         registerDumps();
@@ -1854,7 +1640,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     private CompletableFuture<Void> queueAsideWrite(AsideItems.Pending pending) {
         UUID uuid = pending.uuid();
         CompletableFuture<Void> write = queueDb(uuid, () -> {
-            plugin.getDatabaseManager().saveAside(uuid, pending.stacks(), pending.epoch());
+            plugin.getDatabaseManager().saveAside(uuid, pending.stacks());
             return null;
         });
         asideWrites.put(uuid, write);
@@ -1868,18 +1654,11 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             }
             Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
                 ? error.getCause() : error;
-            if (cause instanceof SessionSupersededException) {
-                // Un autre serveur a repris le joueur : sa liste en base est la plus récente, jamais réécrite d'ici
-                plugin.getLogger().log(Level.SEVERE, "Objets mis de côté de " + uuid + " : session dépassée par un autre"
-                    + " serveur, liste gardée à part sur disque pour examen", cause);
-                writeAsideFile(pending, true);
-                return;
-            }
             aside.failed(pending);
             asideRetry.add(uuid);
             plugin.getLogger().log(Level.SEVERE, "Objets mis de côté de " + uuid + " non écrits en base ("
                 + pending.stacks().size() + " pile(s)) : liste gardée sur disque, nouvel essai au tour suivant", cause);
-            writeAsideFile(pending, false);
+            writeAsideFile(pending);
         });
         return write;
     }
@@ -1911,21 +1690,18 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     /**
      * Garde la liste sur disque : unsaved/aside/&lt;uuid&gt;.yml, reprise à la prochaine connexion du joueur à la
      * place de la liste en base (jamais en plus : c'est la plus récente) ; une copie plus récente déjà sur disque est
-     * gardée. Session dépassée par un autre serveur : fichier à part, jamais repris tout seul.
+     * gardée.
      */
-    private void writeAsideFile(AsideItems.Pending pending, boolean superseded) {
+    private void writeAsideFile(AsideItems.Pending pending) {
         UUID uuid = pending.uuid();
         synchronized (asideFileLock) {
-            File file = superseded
-                ? new File(asideFolder(plugin), uuid + "-" + pending.version() + ".superseded.yml")
-                : asideFile(plugin, uuid);
+            File file = asideFile(plugin, uuid);
             Long onDisk = asideFiles.get(uuid);
-            if (!superseded && onDisk != null && onDisk > pending.version()) return;
+            if (onDisk != null && onDisk > pending.version()) return;
             try {
                 YamlConfiguration yaml = new YamlConfiguration();
                 yaml.set("uuid", uuid.toString());
                 yaml.set("version", pending.version());
-                yaml.set("epoch", pending.epoch());
                 yaml.set("items", ItemCodec.encodePage(pending.stacks().toArray(ItemStack[]::new), plugin.getLogger()));
                 File folder = file.getParentFile();
                 if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("cannot create " + folder);
@@ -1933,7 +1709,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 yaml.save(temp);
                 java.nio.file.Files.move(temp.toPath(), file.toPath(),
                     java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                if (!superseded) asideFiles.put(uuid, pending.version());
+                asideFiles.put(uuid, pending.version());
                 plugin.getLogger().severe("Objets mis de côté de " + uuid + " gardés dans " + file.getPath());
             } catch (Exception e) {
                 plugin.getLogger().log(Level.SEVERE, "CRITICAL: objets mis de côté de " + uuid + " ("
@@ -1944,36 +1720,26 @@ public class InventoryManager implements ISHInventoryPagesAPI {
 
     /**
      * Liste du joueur à son chargement : celle de la base, ou la copie de secours gardée sur disque quand une écriture
-     * n'a pas pu se faire (plus récente que la base, elle la remplace). En mode réseau, la copie n'est reprise que si
-     * aucun autre serveur n'a chargé le joueur depuis ; sinon elle est mise à part pour examen. Copie illisible : rien
-     * n'est mis de côté pour ce joueur jusqu'à sa prochaine connexion, le fichier reste tel quel.
+     * n'a pas pu se faire (plus récente que la base, elle la remplace). Copie illisible : rien n'est mis de côté pour ce
+     * joueur jusqu'à sa prochaine connexion, le fichier reste tel quel.
      */
     private void loadAside(Player player, List<ItemStack> stored) {
         UUID uuid = player.getUniqueId();
-        long epoch = plugin.getDatabaseManager().sessionEpoch(uuid);
         synchronized (asideFileLock) {
             File file = asideFile(plugin, uuid);
             if (file.isFile()) {
                 try {
                     YamlConfiguration yaml = new YamlConfiguration();
                     yaml.load(file);
-                    long fileEpoch = yaml.getLong("epoch", -1L);
                     List<ItemStack> items = new ArrayList<>();
                     for (ItemStack item : ItemCodec.decodePage(yaml.getString("items", ""), 0)) {
                         if (item != null && !item.isEmpty()) items.add(item);
                     }
-                    if (epoch < 0 || (fileEpoch >= 0 && epoch == fileEpoch + 1)) {
-                        long version = aside.loaded(uuid, items, epoch, true);
-                        asideFiles.put(uuid, version);
-                        plugin.getLogger().warning("Objets mis de côté de " + player.getName() + " repris de "
-                            + file.getPath() + " (" + items.size() + " pile(s)), à la place de la liste en base");
-                        return;
-                    }
-                    String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date());
-                    File apart = new File(file.getParentFile(), uuid + "-" + stamp + ".superseded.yml");
-                    java.nio.file.Files.move(file.toPath(), apart.toPath());
-                    plugin.getLogger().severe("Objets mis de côté de " + player.getName() + " : la copie de secours date"
-                        + " d'avant un passage sur un autre serveur, mise à part dans " + apart.getPath() + " pour examen");
+                    long version = aside.loaded(uuid, items, true);
+                    asideFiles.put(uuid, version);
+                    plugin.getLogger().warning("Objets mis de côté de " + player.getName() + " repris de "
+                        + file.getPath() + " (" + items.size() + " pile(s)), à la place de la liste en base");
+                    return;
                 } catch (Exception e) {
                     plugin.getLogger().log(Level.SEVERE, "Copie de secours des objets mis de côté de " + player.getName()
                         + " illisible (" + file.getPath() + ", gardée telle quelle) : rien n'est mis de côté pour ce"
@@ -1982,7 +1748,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 }
             }
         }
-        aside.loaded(uuid, stored, epoch, false);
+        aside.loaded(uuid, stored, false);
     }
 
     /** Nombre d'objets mis de côté d'un joueur chargé ici, -1 s'il n'a pas de liste lue. */

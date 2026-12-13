@@ -42,7 +42,7 @@
 # Placeholders (PlaceholderAPI) : %shinventorypages_current_page%, %shinventorypages_max_pages%,
 # %shinventorypages_aside% (objets mis de côté qui attendent une place).
 #
-# Les messages sont dans messages.yml. Tout est rechargeable par /shinventorypages reload, sauf les sections database et reseau
+# Les messages sont dans messages.yml. Tout est rechargeable par /shinventorypages reload, sauf la section database
 # (redémarrage). Un fichier invalide annule le rechargement. Couleurs : codes & et &#RRGGBB. Sons : nom (UI_BUTTON_CLICK) ou clé (minecraft:ui.button.click) ;
 # "" = aucun son.
 
@@ -69,25 +69,6 @@ database:
     properties: useSSL=false&autoReconnect=true
     # Connexions ouvertes au plus
     pool_size: 4
-
-# Mode réseau. Actif seulement si SHNetwork est installé, que 'actif' vaut true et que la base est MariaDB ou MySQL :
-# plusieurs serveurs de jeu partagent alors les pages d'un joueur par la même base (database.mysql, identique sur tous).
-# Sans SHNetwork, rien de ceci n'est utilisé. Demande un redémarrage.
-#   - À son arrivée, un joueur ne charge ses pages qu'une fois que le serveur de départ a validé les siennes en base
-#     et, si HuskSync est installé, que HuskSync lui a appliqué son inventaire porté (la page portée en fait partie).
-#   - Chaque chargement prend une version de session dans la table shinventorypages_sync ; une écriture d'un serveur
-#     que l'autre a dépassé est refusée et gardée à part dans unsaved/ (fichier .superseded), au lieu d'écraser les pages.
-#   - Les copies de secours d'une écriture échouée vont en base (table shinventorypages_unsaved) avant le disque.
-#   - Pages obtenues données (/shinventorypages pages) sur un autre serveur que celui du joueur : appliquées à sa
-#     prochaine arrivée.
-reseau:
-  actif: true
-  # Durée maximale, en secondes, pendant laquelle on attend la confirmation du serveur de départ avant de charger
-  # les pages telles que la base les a (serveur de départ arrêté brutalement)
-  attente-max-secondes: 10
-  # Durée maximale, en secondes, pendant laquelle on attend que HuskSync ait appliqué l'inventaire du joueur ; au-delà
-  # le joueur est déconnecté (ses pages ne sont pas chargées), comme quand la base est injoignable
-  attente-husksync-secondes: 30
 
 inventory:
   # Emplacement du sélecteur de pages (0-8 : barre d'action, 9-35 : inventaire). Jamais utilisé pour un objet.

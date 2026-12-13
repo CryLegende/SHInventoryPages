@@ -33,23 +33,11 @@ Utilisé sur : **Opale**.
 
 ## Dépendances
 
-- Optionnelles : `SHLogs` (journal des restaurations ; sans lui, la console), `ViaVersion` (version du client, pour les dialogues), `PlaceholderAPI`, `WorldGuard` (drapeau `item-pickup` respecté par le ramassage vers les pages), `SHNetwork` et `HuskSync` (mode réseau)
+- Optionnelles : `SHLogs` (journal des restaurations ; sans lui, la console), `ViaVersion` (version du client, pour les dialogues), `PlaceholderAPI`, `WorldGuard` (drapeau `item-pickup` respecté par le ramassage vers les pages)
 
-## Mode réseau
+## Copies de secours
 
-Avec **SHNetwork** installé (et `reseau.actif: true`, valeur par défaut), plusieurs serveurs de jeu partagent les pages d'un joueur. Il faut une base MariaDB ou MySQL, la même (`database.mysql`) sur tous les serveurs, et **HuskSync** pour l'inventaire porté : la page portée vit dans l'inventaire du joueur, que HuskSync synchronise, les autres pages sont dans la base.
-
-Trois mécanismes se complètent, le plugin attend les deux premiers avant de lire quoi que ce soit :
-
-- **Barrière de SHNetwork** (les pages en base) : au départ d'un joueur, l'écriture de ses pages est inscrite auprès de SHNetwork, qui ne publie « sauvegardé » qu'une fois cette écriture validée (ou en échec). Le serveur d'arrivée attend cette confirmation avant de lire les pages, jusqu'à `reseau.attente-max-secondes` (serveur de départ arrêté brutalement : il charge alors les pages telles que la base les a).
-- **Verrou de HuskSync** (l'inventaire porté) : HuskSync verrouille le joueur à son arrivée et lui applique son inventaire (page portée et sélecteur compris) dès que le serveur de départ l'a enregistré. Les deux plugins n'ont aucun verrou en commun, ils se déclenchent séparément au même départ. Le plugin attend l'événement de fin de synchronisation de HuskSync avant de lire le sélecteur de l'inventaire porté et de capturer la page portée : le faire avant prendrait l'inventaire local périmé pour la page portée, qui serait ensuite écrite en base. Si HuskSync ne termine pas en `reseau.attente-husksync-secondes`, le joueur est déconnecté sans que ses pages soient chargées (comme quand la base est injoignable).
-- **Version de session** (une écriture périmée est refusée) : chaque chargement augmente `shinventorypages_sync.version` dans la même transaction que la lecture des pages. Chaque écriture relit cette ligne sous verrou et n'est acceptée que si la version est celle de son chargement. Une écriture d'un serveur que l'autre a dépassé (barrière expirée pendant une panne de base, par exemple) est refusée et gardée dans `unsaved/` sous un fichier `.superseded`, jamais reprise toute seule (`/shinventorypages recover <fichier> force` après examen).
-
-À l'arrêt d'un serveur, la tâche de départ confiée à SHNetwork capture et écrit les pages de chaque joueur encore connecté avant que le serveur n'annonce son départ : un joueur renvoyé tout de suite sur l'autre serveur y retrouve ses pages à jour.
-
-Copies de secours : l'écriture d'un départ est réessayée pendant `performance.end_of_session_retry_seconds`, puis copiée dans la table `shinventorypages_unsaved` (lisible par tous les serveurs), ou sur disque si la base ne répond pas. Une copie porte la version de la session qui l'a produite et n'est reprise à la connexion que si aucun autre serveur n'a repris le joueur depuis.
-
-Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinventorypages_sync` et `shinventorypages_unsaved`, dans la base des pages. Sans SHNetwork, ou avec SQLite, rien n'est créé ni lu.
+L'écriture d'un départ est réessayée pendant `performance.end_of_session_retry_seconds`, puis copiée sur disque dans `unsaved/` si la base ne répond pas ; la copie est reprise à la prochaine connexion du joueur.
 
 ## API
 
@@ -71,10 +59,10 @@ Tables (créées au démarrage, ou à la main avec `sql/schema.sql`) : `shinvent
 |---|---|---|---|
 | `/pages` | `/page` | Menu des pages : clic gauche pour porter une page, clic droit pour son icône, son nom et sa réserve. | `shinventorypages.menu`, réglages : `shinventorypages.menu.customize` |
 | `/pages <numéro>` | `/page` | Porte directement cette page. | `shinventorypages.menu` |
-| `/shinventorypages reload` | `/ship` | Recharge réglages et messages (pas la base ni la section `reseau`) ; un fichier invalide annule le rechargement. | `shinventorypages.admin.reload` |
+| `/shinventorypages reload` | `/ship` | Recharge réglages et messages (pas la base) ; un fichier invalide annule le rechargement. | `shinventorypages.admin.reload` |
 | `/shinventorypages saveall` | `/ship` | Écrit les pages de tous les joueurs. | `shinventorypages.admin.saveall` |
 | `/shinventorypages info <joueur>` | `/ship` | Pages d'un joueur : contenu, pages cachées et illisibles. | `shinventorypages.admin.info` |
-| `/shinventorypages recover <fichier> [force]` | `/ship` | Réimporte un fichier de `unsaved/` (joueur hors ligne). Mode réseau : refuse un fichier d'une session dépassée par un autre serveur, sauf `force`. | `shinventorypages.admin.recover` |
+| `/shinventorypages recover <fichier> [force]` | `/ship` | Réimporte un fichier de `unsaved/` (joueur hors ligne). | `shinventorypages.admin.recover` |
 | `/shinventorypages pages add <joueur> [n]` | `/ship` | Donne `n` pages en plus (1 sans `n`), joueur connecté ou non (déjà venu) ; effet immédiat. | `shinventorypages.admin.pages` |
 | `/shinventorypages pages remove <joueur> [n]` | `/ship` | Retire `n` pages obtenues (1 sans `n`) ; une page retirée garde son contenu, cachée. | `shinventorypages.admin.pages` |
 | `/shinventorypages pages set <joueur> <n>` | `/ship` | Met le joueur à `n` pages au total. | `shinventorypages.admin.pages` |
@@ -115,7 +103,7 @@ plugins/SHInventoryPages/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>
 </pre>
 
-La table des sauvegardes (`shinventorypages_history`) est créée, et ses colonnes `fmt`, `world`, `xp_level` et `payload` ajoutées aux anciennes bases, au démarrage. Tables des pages obtenues (`shinventorypages_extra_pages`), du mode réseau et des réglages de pages (`shinventorypages_page_settings`), créées au démarrage : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
+La table des sauvegardes (`shinventorypages_history`) est créée, et ses colonnes `fmt`, `world`, `xp_level` et `payload` ajoutées aux anciennes bases, au démarrage. Tables des pages obtenues (`shinventorypages_extra_pages`) et des réglages de pages (`shinventorypages_page_settings`), créées au démarrage : <a href="sql/schema.sql">sql/schema.sql</a>. Sans cette dernière, seuls l'icône, le nom et la réserve des pages manquent.
 
 ## Compilation
 
