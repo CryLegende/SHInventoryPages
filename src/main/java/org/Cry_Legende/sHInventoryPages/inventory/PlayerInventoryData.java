@@ -422,6 +422,20 @@ public class PlayerInventoryData {
         return takeFrom(template, amount, true);
     }
 
+    /** Copies des objets des pages accessibles autres que la courante, pages réservées sautées, comme pour {@link #takeStored}. */
+    List<ItemStack> copyStored() {
+        List<ItemStack> copies = new ArrayList<>();
+        for (int n = 1; n <= maxPages; n++) {
+            if (!isFillable(n)) continue;
+            ItemStack[] page = pages.get(n);
+            if (page == null) continue;
+            for (ItemStack item : page) {
+                if (item != null && !item.isEmpty()) copies.add(item.clone());
+            }
+        }
+        return copies;
+    }
+
     private StoredTake takeFrom(ItemStack template, int amount, boolean skipReserved) {
         int remaining = amount;
         int firstPage = -1;

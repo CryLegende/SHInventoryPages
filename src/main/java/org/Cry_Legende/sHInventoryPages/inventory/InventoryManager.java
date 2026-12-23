@@ -2461,6 +2461,15 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     }
 
     @Override
+    public @NotNull List<ItemStack> storedItems(@NotNull Player player) {
+        requireMainThread();
+        if (retired("storedItems") || !usableTarget(player)) return List.of();
+        UUID uuid = player.getUniqueId();
+        PlayerInventoryData data = cache.get(uuid);
+        return data == null || switching.contains(uuid) || !pagesOpen(player) ? List.of() : data.copyStored();
+    }
+
+    @Override
     public int applyToStoredPages(@NotNull Player player, @NotNull String operation, @NotNull IntConsumer action) {
         requireMainThread();
         if (retired("applyToStoredPages") || !usableTarget(player) || player.isDead()) return 0;

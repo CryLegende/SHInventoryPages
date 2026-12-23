@@ -4,6 +4,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 
+import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
@@ -61,6 +62,16 @@ public interface ISHInventoryPagesAPI {
      * @return la pile retirée et la première page d'où elle vient, {@link PageTake#NONE} si rien n'a été retiré
      */
     @NotNull PageTake takeFromStoredPages(@NotNull Player player, @NotNull ItemStack item, int amount);
+
+    /**
+     * Copies des objets rangés dans les autres pages accessibles du joueur, jamais ceux de l'inventaire porté : de quoi les
+     * regarder sans rien déplacer ni rien garder dans l'historique. Les pages réservées par le joueur (rangement automatique
+     * coupé) sont sautées, comme pour {@link #takeFromStoredPages}.
+     *
+     * <p>Thread principal. Liste vide si les pages ne sont pas chargées, sont figées (parcours, monde interdit) ou en train
+     * de changer.</p>
+     */
+    @NotNull List<ItemStack> storedItems(@NotNull Player player);
 
     /**
      * Applique une opération faite pour l'inventaire porté (vente de tout l'inventaire, tri...) à chacune des autres
