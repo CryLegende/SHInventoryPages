@@ -3,6 +3,7 @@ package org.Cry_Legende.sHInventoryPages.inventory;
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.api.ISHInventoryPagesAPI;
 import org.Cry_Legende.sHInventoryPages.api.PageTake;
+import org.Cry_Legende.sHInventoryPages.api.StoredPages;
 import org.Cry_Legende.sHInventoryPages.api.event.PlayerItemsStoredEvent;
 import org.Cry_Legende.sHInventoryPages.api.event.PlayerPageSwitchEvent;
 import org.Cry_Legende.sHInventoryPages.config.ConfigManager;
@@ -2467,6 +2468,45 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         UUID uuid = player.getUniqueId();
         PlayerInventoryData data = cache.get(uuid);
         return data == null || switching.contains(uuid) || !pagesOpen(player) ? List.of() : data.copyStored();
+    }
+
+    @Override
+    public @NotNull CompletableFuture<StoredPages> readPages(@NotNull UUID uuid) {
+        requireMainThread();
+        PlayerInventoryData cached = cache.get(uuid);
+        if (cached != null) {
+            return CompletableFuture.completedFuture(storedPages(cached, cached.getMaxPages()));
+        }
+        if (loadTokens.containsKey(uuid)) {
+            return CompletableFuture.failedFuture(new IllegalStateException("pages en cours de chargement"));
+        }
+        CompletableFuture<StoredPages> result = new CompletableFuture<>();
+        int maxPossible = config.getMaxPossiblePages();
+        // Dans la file du joueur : après l'écriture de son départ
+        queueDb(uuid, () -> {
+            DatabaseManager db = plugin.getDatabaseManager();
+            PlayerInventoryData data = db.peek(uuid, maxPossible);
+            int max = pagesFor(db.readExtraPages(uuid));
+            return data == null ? new StoredPages(1, max, Map.of(), Set.of()) : storedPages(data, max);
+        }).whenCompleteAsync((pages, error) -> {
+            if (error != null) result.completeExceptionally(error);
+            else result.complete(pages);
+        }, Bukkit.getScheduler().getMainThreadExecutor(plugin));
+        return result;
+    }
+
+    private static StoredPages storedPages(PlayerInventoryData data, int maxPages) {
+        Map<Integer, ItemStack[]> pages = new HashMap<>();
+        for (Map.Entry<Integer, ItemStack[]> page : data.pagesView().entrySet()) {
+            if (page.getKey() == data.getCurrentPage() || data.isLocked(page.getKey())) continue;
+            ItemStack[] copy = new ItemStack[page.getValue().length];
+            for (int i = 0; i < copy.length; i++) {
+                ItemStack item = page.getValue()[i];
+                if (item != null && !item.isEmpty()) copy[i] = item.clone();
+            }
+            pages.put(page.getKey(), copy);
+        }
+        return new StoredPages(data.getCurrentPage(), maxPages, pages, new HashSet<>(data.lockedPagesView()));
     }
 
     @Override

@@ -6,6 +6,8 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 
 /**
@@ -72,6 +74,15 @@ public interface ISHInventoryPagesAPI {
      * de changer.</p>
      */
     @NotNull List<ItemStack> storedItems(@NotNull Player player);
+
+    /**
+     * Les pages rangées d'un joueur, connecté ou non, pour les montrer (outils du staff) : lues en mémoire s'il est
+     * connecté, sinon en base, sans rien changer à ce qui est enregistré.
+     *
+     * <p>Thread principal. Le futur se termine sur le thread principal ; il échoue si les pages du joueur sont en train
+     * de se charger ou si la base ne répond pas.</p>
+     */
+    @NotNull CompletableFuture<StoredPages> readPages(@NotNull UUID uuid);
 
     /**
      * Applique une opération faite pour l'inventaire porté (vente de tout l'inventaire, tri...) à chacune des autres

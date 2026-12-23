@@ -108,26 +108,7 @@ public abstract class SqlDatabase implements DatabaseManager {
         SqlWork<Void> reads = connection -> {
             // Lue avec les pages : un chargement sans elle afficherait un mauvais nombre de pages, il échoue plutôt
             extraPages[0] = readExtraPages(connection, uuid, "");
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT page_number, inventory_data FROM player_inventory_pages WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        String data = rs.getString(2);
-                        rows.put(rs.getInt(1), data != null ? data : "");
-                    }
-                }
-            }
-            try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT currentPage FROM player_equipment WHERE uuid = ?")) {
-                ps.setString(1, uuid.toString());
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (rs.next()) {
-                        int page = rs.getInt(1);
-                        if (!rs.wasNull()) currentPage[0] = page;
-                    }
-                }
-            }
+            readPageRows(connection, uuid, rows, currentPage);
             return null;
         };
         withConnection(reads);
@@ -142,8 +123,55 @@ public abstract class SqlDatabase implements DatabaseManager {
             storedCurrentPage.remove(uuid);
             return null;
         }
-        // Décodage hors connexion. Une page illisible (objet que cette version refuse) est verrouillée : jamais
-        // présentée amputée, jamais réécrite, sa ligne reste intacte en base pour un examen manuel
+        PlayerInventoryData data = decode(uuid, rows, currentPage[0], maxPossiblePages);
+
+        stored.put(uuid, new ConcurrentHashMap<>(rows));
+        if (currentPage[0] != null) storedCurrentPage.put(uuid, currentPage[0]);
+        else storedCurrentPage.remove(uuid);
+        return data;
+    }
+
+    @Override
+    public PlayerInventoryData peek(UUID uuid, int maxPossiblePages) throws Exception {
+        Map<Integer, String> rows = new HashMap<>();
+        Integer[] currentPage = {null};
+        SqlWork<Void> reads = connection -> {
+            readPageRows(connection, uuid, rows, currentPage);
+            return null;
+        };
+        withConnection(reads);
+        return rows.isEmpty() && currentPage[0] == null ? null : decode(uuid, rows, currentPage[0], maxPossiblePages);
+    }
+
+    private void readPageRows(Connection connection, UUID uuid, Map<Integer, String> rows, Integer[] currentPage)
+            throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+            "SELECT page_number, inventory_data FROM player_inventory_pages WHERE uuid = ?")) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String data = rs.getString(2);
+                    rows.put(rs.getInt(1), data != null ? data : "");
+                }
+            }
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+            "SELECT currentPage FROM player_equipment WHERE uuid = ?")) {
+            ps.setString(1, uuid.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    int page = rs.getInt(1);
+                    if (!rs.wasNull()) currentPage[0] = page;
+                }
+            }
+        }
+    }
+
+    /**
+     * Décodage hors connexion. Une page illisible (objet que cette version refuse) est verrouillée : jamais
+     * présentée amputée, jamais réécrite, sa ligne reste intacte en base pour un examen manuel.
+     */
+    private PlayerInventoryData decode(UUID uuid, Map<Integer, String> rows, Integer currentPage, int maxPossiblePages) {
         int highest = rows.keySet().stream().mapToInt(Integer::intValue).max().orElse(1);
         PlayerInventoryData data = new PlayerInventoryData(uuid, Math.max(maxPossiblePages, highest));
         for (Map.Entry<Integer, String> row : rows.entrySet()) {
@@ -156,11 +184,7 @@ public abstract class SqlDatabase implements DatabaseManager {
             }
         }
         // Page courante gardée même si sa ligne est illisible : l'inventaire porté fait foi pour elle (InventoryManager)
-        data.setLoadedCurrentPage(currentPage[0] != null && currentPage[0] > 0 ? currentPage[0] : 1);
-
-        stored.put(uuid, new ConcurrentHashMap<>(rows));
-        if (currentPage[0] != null) storedCurrentPage.put(uuid, currentPage[0]);
-        else storedCurrentPage.remove(uuid);
+        data.setLoadedCurrentPage(currentPage != null && currentPage > 0 ? currentPage : 1);
         return data;
     }
 

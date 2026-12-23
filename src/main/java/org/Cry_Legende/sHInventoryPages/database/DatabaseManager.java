@@ -29,6 +29,9 @@ public interface DatabaseManager {
      */
     PlayerInventoryData load(UUID uuid, int maxPossiblePages) throws Exception;
 
+    /** Comme {@link #load}, sans rien retenir : pour regarder les pages d'un joueur sans session. */
+    PlayerInventoryData peek(UUID uuid, int maxPossiblePages) throws Exception;
+
     /** Écrit les pages modifiées depuis la dernière lecture ou écriture, et la page courante si elle a changé. */
     void save(PlayerInventoryData snapshot) throws Exception;
 
