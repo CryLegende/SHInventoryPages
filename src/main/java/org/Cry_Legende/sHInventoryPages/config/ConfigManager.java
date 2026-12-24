@@ -1,7 +1,7 @@
 package org.Cry_Legende.sHInventoryPages.config;
 
-import org.Cry_Legende.sHInventoryPages.FichierConfig;
-import org.Cry_Legende.sHInventoryPages.NomsJeu;
+import org.Cry_Legende.socle.FichierConfig;
+import org.Cry_Legende.socle.NomsJeu;
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;

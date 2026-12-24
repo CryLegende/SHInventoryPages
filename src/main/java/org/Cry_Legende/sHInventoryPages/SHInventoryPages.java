@@ -18,6 +18,8 @@ import org.Cry_Legende.sHInventoryPages.listeners.PlayerListener;
 import org.Cry_Legende.sHInventoryPages.menu.PageNameDialog;
 import org.Cry_Legende.sHInventoryPages.menu.PagesMenu;
 import org.Cry_Legende.sHInventoryPages.placeholders.SHPlaceholders;
+import org.Cry_Legende.socle.DialogBlindness;
+import org.Cry_Legende.socle.Socle;
 import org.bukkit.Bukkit;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
@@ -59,6 +61,7 @@ public final class SHInventoryPages extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        Socle.demarrer(this);
         instance = this;
         try {
             this.configManager = new ConfigManager(this);

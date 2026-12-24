@@ -9,12 +9,13 @@ import io.papermc.paper.registry.data.dialog.input.DialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickCallback;
-import org.Cry_Legende.sHInventoryPages.DialogBlindness;
+import org.Cry_Legende.socle.DialogBlindness;
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.config.ConfigManager;
 import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.Cry_Legende.sHInventoryPages.inventory.PlayerInventoryData;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;
+import org.Cry_Legende.socle.ViaSupport;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
