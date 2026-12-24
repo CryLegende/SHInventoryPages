@@ -7,25 +7,26 @@ import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.Cry_Legende.sHInventoryPages.util.MessageUtil;
 import org.bukkit.Material;
 import org.bukkit.Sound;
-import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
-import java.util.logging.Level;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class ConfigManager {
 
     private final SHInventoryPages plugin;
     private FileConfiguration config;
     private YamlConfiguration messages;
+    /** Options déjà signalées depuis la dernière lecture : un menu relit ses matières et ses sons à chaque ouverture et à chaque clic. */
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     public ConfigManager(SHInventoryPages plugin) {
         this.plugin = plugin;
@@ -37,7 +38,7 @@ public class ConfigManager {
      */
     public void loadConfig() {
         this.config = lenient("config.yml");
-        this.messages = loadMessages();
+        this.messages = lenient("messages.yml");
         MessageUtil.setPluginPrefix(getPluginPrefix());
     }
 
@@ -45,7 +46,7 @@ public class ConfigManager {
         try {
             return FichierConfig.charger(plugin, name);
         } catch (IOException | InvalidConfigurationException e) {
-            plugin.getLogger().log(Level.SEVERE, "Cannot load " + name + ", jar values used: " + e.getMessage());
+            plugin.getLogger().severe(e.getMessage() + ". Les valeurs du jar s'appliquent en attendant.");
             YamlConfiguration empty = new YamlConfiguration();
             empty.setDefaults(bundled(name));
             return empty;
@@ -75,6 +76,7 @@ public class ConfigManager {
         YamlConfiguration newMessages = strict("messages.yml");
         this.config = newConfig;
         this.messages = newMessages;
+        warned.clear();
         MessageUtil.setPluginPrefix(getPluginPrefix());
     }
 
@@ -83,9 +85,8 @@ public class ConfigManager {
         try {
             return FichierConfig.charger(plugin, name);
         } catch (IOException | InvalidConfigurationException e) {
-            String reason = e.getMessage() == null ? e.toString() : e.getMessage();
-            if (reason.startsWith(name + " : ")) reason = reason.substring(name.length() + 3);
-            throw new ConfigException(name, reason.lines().findFirst().orElse(""));
+            // La cause donne la ligne et le problème sans le nom du fichier, déjà écrit par reload_invalid
+            throw new ConfigException(name, (e.getCause() instanceof InvalidConfigurationException bare ? bare : e).getMessage());
         }
     }
 
@@ -96,32 +97,6 @@ public class ConfigManager {
         } catch (IOException e) {
             return new YamlConfiguration();
         }
-    }
-
-    /**
-     * messages.yml, complété par les textes du jar qui y manquent. Les messages d'une ancienne config.yml (section
-     * messages) y sont repris une fois, à la création du fichier.
-     */
-    private YamlConfiguration loadMessages() {
-        File file = new File(plugin.getDataFolder(), "messages.yml");
-        if (!file.exists()) {
-            plugin.saveResource("messages.yml", false);
-            ConfigurationSection old = config.getConfigurationSection("messages");
-            if (old != null) {
-                YamlConfiguration created = YamlConfiguration.loadConfiguration(file);
-                for (String key : old.getKeys(false)) {
-                    if (old.isString(key)) created.set(key, old.getString(key));
-                }
-                try {
-                    created.save(file);
-                    plugin.getLogger().info("Messages repris de config.yml dans messages.yml (la section messages de config.yml ne sert plus).");
-                } catch (IOException e) {
-                    plugin.getLogger().log(Level.WARNING, "messages.yml non écrit : messages de config.yml gardés en mémoire", e);
-                    return created;
-                }
-            }
-        }
-        return lenient("messages.yml");
     }
 
     // --- Database ---
@@ -379,13 +354,20 @@ public class ConfigManager {
     }
 
     private Material material(String path, Material fallback) {
-        String name = config.getString(path, fallback.name());
+        return material(path, config.getString(path, fallback.name()), fallback);
+    }
+
+    private Material material(String path, String name, Material fallback) {
         Material material = name == null ? null : Material.matchMaterial(name);
         if (material == null || !material.isItem() || material.isAir()) {
-            plugin.getLogger().warning("Invalid material '" + name + "' at '" + path + "' in config.yml. Using " + fallback + ".");
+            warnOnce(path, "Invalid material '" + name + "' at '" + path + "' in config.yml. Using " + fallback + ".");
             return fallback;
         }
         return material;
+    }
+
+    private void warnOnce(String path, String message) {
+        if (warned.add(path)) plugin.getLogger().warning(message);
     }
 
     public String getBarrierItemName() {
@@ -435,7 +417,7 @@ public class ConfigManager {
         String[] parts = raw.split(";");
         Sound sound = sound(parts[0]);
         if (sound == null) {
-            plugin.getLogger().warning("Invalid sound name '" + parts[0].trim() + "' at path '" + path + "' in config.yml. Using default: " + defaultSpec);
+            warnOnce(path, "Invalid sound name '" + parts[0].trim() + "' at path '" + path + "' in config.yml. Using default: " + defaultSpec);
             sound = sound(defaultSpec.split(";")[0]);
         }
         if (sound == null) {
@@ -447,7 +429,7 @@ public class ConfigManager {
             if (parts.length > 1) volume = Float.parseFloat(parts[1].trim());
             if (parts.length > 2) pitch = Float.parseFloat(parts[2].trim());
         } catch (NumberFormatException e) {
-            plugin.getLogger().warning("Invalid sound volume or pitch '" + raw + "' at path '" + path + "' in config.yml.");
+            warnOnce(path, "Invalid sound volume or pitch '" + raw + "' at path '" + path + "' in config.yml.");
         }
         return new SoundSpec(sound, volume, pitch);
     }
@@ -576,10 +558,10 @@ public class ConfigManager {
     }
 
     /** Objet d'une copie dans la liste de l'historique, selon son moment. */
-    public String getHistoryIcon(String moment) {
+    public Material getHistoryIcon(String moment) {
+        String path = "history.icons." + moment;
         // Sans valeur explicite : celle du config.yml du jar quand le fichier du serveur n'a pas encore la clé
-        String icon = config.getString("history.icons." + moment);
-        return icon != null ? icon : "PAPER";
+        return material(path, config.getString(path), Material.PAPER);
     }
 
     /** Objet d'un bouton des menus de l'historique (history.materials.&lt;name&gt;). */

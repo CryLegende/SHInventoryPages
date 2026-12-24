@@ -676,9 +676,7 @@ public final class HistoryMenus implements Listener {
     }
 
     private Material icon(PageHistory.Reason reason) {
-        String name = config.getHistoryIcon(reason == null ? "periodic" : reason.key());
-        Material material = name == null ? null : Material.matchMaterial(name);
-        return material != null && material.isItem() && !material.isAir() ? material : Material.PAPER;
+        return config.getHistoryIcon(reason == null ? "periodic" : reason.key());
     }
 
     private String reasonLabel(String key) {
