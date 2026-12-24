@@ -262,11 +262,13 @@ public final class SHInventoryPages extends JavaPlugin {
         if (capture > 0) {
             captureTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::captureAllLive, capture, capture);
         }
+        // L'historique rallumé par un rechargement ne l'est qu'une fois sa table prête : les deux tâches le vérifient
+        // elles-mêmes à chaque passage
         long periodic = configManager.getHistoryPeriodicMinutes() * 60L * 20L;
-        if (periodic > 0 && pageHistory.isEnabled()) {
+        if (periodic > 0 && configManager.isHistoryEnabled()) {
             historyTask = Bukkit.getScheduler().runTaskTimer(this, inventoryManager::recordPeriodicHistory, periodic, periodic);
         }
-        if (pageHistory.isEnabled()) {
+        if (configManager.isHistoryEnabled()) {
             // Une heure entre deux nettoyages ; le premier peu après le démarrage
             historyPurgeTask = Bukkit.getScheduler().runTaskTimer(this, pageHistory::purgeOld, 20L * 60L, 20L * 60L * 60L);
         }
