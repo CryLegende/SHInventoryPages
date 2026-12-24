@@ -42,6 +42,7 @@ permissions:
       shinventorypages.admin: true
       shinventorypages.history: true
       shinventorypages.history.restore: true
+      shinventorypages.history.restore.self: true
       shinventorypages.menu: true
       shinventorypages.menu.customize: true
   shinventorypages.admin:
@@ -80,6 +81,9 @@ permissions:
     default: op
     children:
       shinventorypages.history: true
+  shinventorypages.history.restore.self:
+    description: Se rendre ses propres sauvegardes et en copier un objet, même quand history.restore_self l'interdit dans config.yml.
+    default: op
   shinventorypages.menu:
     description: Ouvrir le menu des pages (/pages, shift + clic sur le sélecteur) et porter directement une page (/pages <numéro>).
     default: true

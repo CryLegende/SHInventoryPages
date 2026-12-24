@@ -45,6 +45,7 @@ public final class HistoryMenus implements Listener {
 
     private static final String VIEW = "shinventorypages.history";
     private static final String RESTORE = "shinventorypages.history.restore";
+    private static final String RESTORE_SELF = "shinventorypages.history.restore.self";
     /** Sauvegardes (ou pages) par page de liste : les sept cases du milieu des quatre lignes du milieu. */
     private static final int PER_PAGE = 28;
     private static final int[] CELLS = new int[PER_PAGE];
@@ -518,9 +519,20 @@ public final class HistoryMenus implements Listener {
     //  ACTIONS
     // =========================================================================
 
+    /**
+     * Personne ne se rend ses propres sauvegardes, sauf si history.restore_self le permet à tous ou avec la permission de
+     * l'administration. Vrai si c'est refusé : le membre du staff lit alors à qui demander.
+     */
+    private boolean refusedToSelf(Player staff, Target target) {
+        if (!target.uuid().equals(staff.getUniqueId()) || config.isHistoryRestoreSelf() || staff.hasPermission(RESTORE_SELF)) return false;
+        MessageUtil.sendMessage(staff, config.getMessage("sv_restore_self"));
+        sound(staff, "deny");
+        return true;
+    }
+
     /** Copie d'un objet de la sauvegarde dans l'inventaire du membre du staff. */
     private void copyItem(Player staff, Target target, ItemStack item, String where) {
-        if (!staff.hasPermission(RESTORE)) return;
+        if (!staff.hasPermission(RESTORE) || refusedToSelf(staff, target)) return;
         // Une pile entière dans un emplacement vide, ou rien
         if (staff.getInventory().firstEmpty() < 0) {
             MessageUtil.sendMessage(staff, config.getMessage("history_copy_no_room"));
@@ -549,7 +561,7 @@ public final class HistoryMenus implements Listener {
 
     /** Dialogue de confirmation d'une restauration, puis exécution. */
     private void askRestore(Player staff, Target target, SnapshotCodec.Loaded copy, Kind kind, int page, Runnable back, String error) {
-        if (!staff.hasPermission(RESTORE)) return;
+        if (!staff.hasPermission(RESTORE) || refusedToSelf(staff, target)) return;
         if (Bukkit.getPlayer(target.uuid()) == null) {
             MessageUtil.sendMessage(staff, config.getMessage("sv_target_offline", "%player%", target.name()));
             return;
@@ -570,7 +582,7 @@ public final class HistoryMenus implements Listener {
     }
 
     private void restore(Player staff, Target target, SnapshotCodec.Loaded copy, Kind kind, int page, String justification) {
-        if (!staff.hasPermission(RESTORE)) return;
+        if (!staff.hasPermission(RESTORE) || refusedToSelf(staff, target)) return;
         InventoryManager manager = plugin.getInventoryManager();
         UUID staffId = staff.getUniqueId();
         SnapshotData.Extras extras = copy.extras();

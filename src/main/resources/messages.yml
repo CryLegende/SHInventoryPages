@@ -91,6 +91,7 @@ sv_empty: "&7&l« &e&lSH &8&l» &7Aucune sauvegarde de &e%player% &7pour le mome
 sv_saved: "&7&l« &a&lSH &8&l» &7Sauvegarde de &a%player% &7faite."
 sv_save_busy: "&7&l« &c&lSH &8&l» &7&c%player% &7change de page ou vient de mourir, &creessayez &7dans un instant."
 sv_target_offline: "&7&l« &c&lSH &8&l» &c%player% &7n'est pas connecté : on ne rend qu'à un joueur &cconnecté&7."
+sv_restore_self: "&7&l« &c&lSH &8&l» &7Seul un &cadministrateur &7peut vous rendre vos objets."
 sv_restore_done: "&7&l« &a&lSH &8&l» &7Rendu à &a%player% &7: &a%what%&7. Son état d'avant est gardé dans les sauvegardes."
 sv_restore_busy: "&7&l« &c&lSH &8&l» &7Les pages de &c%player% &7sont en cours de chargement ou de changement, &creessayez &7dans un instant."
 sv_restore_refused: "&7&l« &c&lSH &8&l» &7Cette page n'existe pas pour &c%player%&7, est &cverrouillée &7ou ne peut pas être rendue ici : &crien n'est remplacé&7."

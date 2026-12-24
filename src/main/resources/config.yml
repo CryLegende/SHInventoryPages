@@ -36,7 +36,8 @@
 #   /sauvegardes sauver <joueur>                  Une sauvegarde de plus, à la main (shinventorypages.history.restore)
 # Permissions : shinventorypages.admin (toutes les sous-commandes d'administration), shinventorypages.admin.reload,
 #               .saveall, .info, .recover, .pages et .aside (une chacune), shinventorypages.history,
-#               shinventorypages.history.restore, shinventorypages.menu et shinventorypages.menu.customize
+#               shinventorypages.history.restore, shinventorypages.history.restore.self (se rendre ses propres
+#               sauvegardes), shinventorypages.menu et shinventorypages.menu.customize
 #               (ouvertes à tous tant qu'elles ne sont pas refusées). Le nombre de pages ne dépend d'aucune permission.
 #
 # Placeholders (PlaceholderAPI) : %shinventorypages_current_page%, %shinventorypages_max_pages%,
@@ -308,6 +309,9 @@ history:
   periodic_minutes: 30
   # Sauvegardes plus anciennes supprimées (jours)
   retention_days: 14
+  # Un membre du staff peut-il se rendre ses propres sauvegardes ? false : non, il demande à un administrateur
+  # (shinventorypages.history.restore.self l'autorise quand même)
+  restore_self: false
   # Longueur maximale de la justification d'une restauration (10 à 256)
   justification_max_length: 120
   # Date affichée dans les menus

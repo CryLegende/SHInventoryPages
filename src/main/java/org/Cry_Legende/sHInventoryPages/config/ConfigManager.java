@@ -569,6 +569,11 @@ public class ConfigManager {
         return material("history.materials." + name, fallback);
     }
 
+    /** Un membre du staff peut se rendre ses propres sauvegardes. */
+    public boolean isHistoryRestoreSelf() {
+        return config.getBoolean("history.restore_self", false);
+    }
+
     /** Longueur maximale de la justification d'une restauration. */
     public int getHistoryJustificationMax() {
         return Math.max(10, Math.min(256, config.getInt("history.justification_max_length", 120)));
