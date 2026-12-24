@@ -2312,9 +2312,15 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         }
     }
 
-    /** Tâche périodique (inventory.capture_interval) : capture de l'inventaire porté de chaque joueur chargé. */
+    /** Tâche périodique (inventory.capture_interval) : inventaire porté de chaque joueur chargé, étalé sur une seconde. */
     public void captureAllLive() {
-        for (Player player : Bukkit.getOnlinePlayers()) captureIfLoaded(player);
+        int index = 0;
+        for (UUID uuid : new ArrayList<>(cache.keySet())) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                Player player = Bukkit.getPlayer(uuid);
+                if (player != null) captureIfLoaded(player);
+            }, index++ % 20);
+        }
     }
 
     public PlayerInventoryData getPlayerData(UUID uuid) {
