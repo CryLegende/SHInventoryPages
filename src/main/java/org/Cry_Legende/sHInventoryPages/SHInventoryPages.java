@@ -213,12 +213,14 @@ public final class SHInventoryPages extends JavaPlugin {
 
     private void registerListeners() {
         PluginManager pm = getServer().getPluginManager();
+        // Avant PlayerListener, MONITOR tous les deux à la mort : le butin est relevé avant que les pages ne soient posées au sol
+        // (drop_mode ALL), sinon elles passeraient pour un don et seraient rangées aussitôt
+        pm.registerEvents(new OverflowListener(this), this);
         pm.registerEvents(new PlayerListener(this), this);
         this.pagesMenu = new PagesMenu(this);
         this.pageNameDialog = new PageNameDialog(this);
         pm.registerEvents(pagesMenu, this);
         pm.registerEvents(new InventoryListener(this), this);
-        pm.registerEvents(new OverflowListener(this), this);
         this.historyMenus = new HistoryMenus(this);
         pm.registerEvents(historyMenus, this);
     }

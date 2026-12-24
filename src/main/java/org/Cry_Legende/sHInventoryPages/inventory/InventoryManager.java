@@ -1915,7 +1915,11 @@ public class InventoryManager implements ISHInventoryPagesAPI {
                 if (!pagesOpen(player)) break;
                 List<ItemStack> extra = data.drainAccessibleStoredPages();
                 if (!extra.isEmpty()) {
-                    event.getDrops().addAll(extra);
+                    // Posées au sol ici, jamais ajoutées aux drops : le serveur lâche un objet ajouté comme un jet du joueur, et là
+                    // où jeter est interdit (village de fête, île d'un autre) il disparaîtrait avec l'inventaire
+                    for (ItemStack item : extra) {
+                        player.getWorld().dropItemNaturally(player.getLocation(), item);
+                    }
                     // Pages vidées écrites tout de suite : elles ne doivent pas revenir après un arrêt brutal
                     saveSnapshot(data, false);
                 }
