@@ -4,30 +4,40 @@ main: org.Cry_Legende.sHInventoryPages.SHInventoryPages
 api-version: '1.21'
 author: Cry_Legende
 description: Pages d'inventaire supplémentaires, données par commande dans n'importe quel ordre, sauvegardées en base de données.
-softdepend: [PlaceholderAPI, HuskSync, WorldGuard, ViaVersion, SHLogs]
-# Charges par Paper dans le classloader du plugin : HikariCP doit voir le driver MariaDB,
-# que le serveur ne fournit pas (il n'embarque que MySQL et SQLite).
+# Tous facultatifs. PlaceholderAPI : placeholders %shinventorypages_…%. WorldGuard : drapeau item-pickup des régions.
+# ViaVersion : version du client pour les dialogues. SHLogs : journal des sauvegardes rendues par le staff.
+softdepend:
+  - PlaceholderAPI
+  - WorldGuard
+  - ViaVersion
+  - SHLogs
+# Chargées par Paper dans le classloader du plugin : HikariCP doit voir le pilote MariaDB, que le serveur ne fournit
+# pas (il n'embarque que MySQL et SQLite).
 libraries:
   - com.zaxxer:HikariCP:5.1.0
   - org.mariadb.jdbc:mariadb-java-client:3.4.1
 
 commands:
   shinventorypages:
-    description: Main command for SHInventoryPages.
-    usage: /shinventorypages <reload|saveall|info <joueur>|recover <fichier> [force]|pages <add|remove|set|show> <joueur> [nombre]|history <joueur>>
-    aliases: [ship]
+    description: Administration des pages d'inventaire.
+    usage: /shinventorypages <reload|saveall|info <joueur>|recover <fichier> [force]|pages <add|remove|set|show> <joueur> [nombre]|aside <joueur>|history <joueur>>
+    aliases:
+      - ship
   sauvegardes:
-    description: Backups of a player (inventory, pages, ender chest, XP, position), to view and give back.
+    description: Sauvegardes d'un joueur (inventaire, pages, coffre de l'End, expérience, position), à regarder et à rendre.
     usage: /sauvegardes <joueur> | /sauvegardes sauver <joueur>
-    aliases: [irp, inventaires]
+    aliases:
+      - irp
+      - inventaires
   pages:
-    description: Opens the inventory pages menu, or wears a page directly.
+    description: Ouvre le menu des pages d'inventaire, ou porte directement une page.
     usage: /pages [numéro]
-    aliases: [page]
+    aliases:
+      - page
 
 permissions:
   shinventorypages.*:
-    description: Grants all permissions for SHInventoryPages.
+    description: Toutes les permissions de SHInventoryPages.
     children:
       shinventorypages.admin: true
       shinventorypages.history: true
@@ -35,7 +45,7 @@ permissions:
       shinventorypages.menu: true
       shinventorypages.menu.customize: true
   shinventorypages.admin:
-    description: All the administration subcommands of /shinventorypages.
+    description: Toutes les sous-commandes d'administration de /shinventorypages.
     default: op
     children:
       shinventorypages.admin.reload: true
@@ -45,34 +55,34 @@ permissions:
       shinventorypages.admin.pages: true
       shinventorypages.admin.aside: true
   shinventorypages.admin.reload:
-    description: Reloads config.yml and messages.yml (/shinventorypages reload).
+    description: Recharger config.yml et messages.yml (/shinventorypages reload).
     default: false
   shinventorypages.admin.saveall:
-    description: Writes the pages of every player (/shinventorypages saveall).
+    description: Écrire les pages de tous les joueurs (/shinventorypages saveall).
     default: false
   shinventorypages.admin.info:
-    description: Shows the pages of a player (/shinventorypages info <player>).
+    description: Voir les pages d'un joueur connecté (/shinventorypages info <joueur>).
     default: false
   shinventorypages.admin.recover:
-    description: Re-imports a file of unsaved/ (/shinventorypages recover <file>).
+    description: Réimporter un fichier de unsaved/ (/shinventorypages recover <fichier>).
     default: false
   shinventorypages.admin.pages:
-    description: Gives, removes or sets the pages a player obtained (/shinventorypages pages).
+    description: Donner, retirer ou fixer les pages obtenues d'un joueur (/shinventorypages pages).
     default: false
   shinventorypages.admin.aside:
-    description: Lists the items set aside for a player, waiting for free room (/shinventorypages aside).
+    description: Voir les objets mis de côté d'un joueur, qui attendent une place (/shinventorypages aside).
     default: false
   shinventorypages.history:
-    description: Opens the backups of a player (/sauvegardes <player>, /shinventorypages history <player>) and teleports to their position.
+    description: Ouvrir les sauvegardes d'un joueur (/sauvegardes <joueur>, /shinventorypages history <joueur>) et se téléporter à leur position.
     default: op
   shinventorypages.history.restore:
-    description: Copies items out of a backup, gives back inventory, page, ender chest or XP to an online player, saves a player by hand (/sauvegardes sauver).
+    description: Copier un objet d'une sauvegarde, rendre inventaire, page, coffre de l'End ou expérience à un joueur connecté, faire une sauvegarde à la main (/sauvegardes sauver).
     default: op
     children:
       shinventorypages.history: true
   shinventorypages.menu:
-    description: Opens the pages menu (/pages, shift-click on the switcher) and wears a page directly (/pages <number>).
+    description: Ouvrir le menu des pages (/pages, shift + clic sur le sélecteur) et porter directement une page (/pages <numéro>).
     default: true
   shinventorypages.menu.customize:
-    description: Picks an icon and a name for each page and reserves pages, from the pages menu.
+    description: Choisir l'icône et le nom de ses pages et les réserver, depuis le menu des pages.
     default: true

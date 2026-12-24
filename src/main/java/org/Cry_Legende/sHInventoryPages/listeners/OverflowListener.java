@@ -1,6 +1,5 @@
 package org.Cry_Legende.sHInventoryPages.listeners;
 
-import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
 import org.Cry_Legende.sHInventoryPages.inventory.InventoryManager;
 import org.bukkit.Bukkit;
@@ -20,6 +19,7 @@ import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.player.PlayerAttemptPickupItemEvent;
+import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +50,7 @@ public final class OverflowListener implements Listener {
 
     private final InventoryManager manager;
     private final ClassLoader ownLoader = OverflowListener.class.getClassLoader();
+    private final ClassLoader serverLoader = Bukkit.class.getClassLoader();
 
     /** Bloc cassé par un joueur pendant le tick courant. */
     private record BreakRecord(Block block, Location center, UUID player) {
@@ -305,13 +306,25 @@ public final class OverflowListener implements Listener {
         return STACK.walk(frames -> {
             String spawner = null;
             for (StackWalker.StackFrame frame : (Iterable<StackWalker.StackFrame>) frames::iterator) {
-                ClassLoader loader = frame.getDeclaringClass().getClassLoader();
-                if (loader == ownLoader || !(loader instanceof ConfiguredPluginClassLoader plugin)) continue;
+                String plugin = pluginOf(frame.getDeclaringClass());
+                if (plugin == null) continue;
                 // Classe déclarée comme mécanique du monde (sortie d'un générateur...) : jamais un don
                 if (manager.isIgnoredClass(frame.getClassName())) return null;
-                if (spawner == null) spawner = plugin.getConfiguration().getName();
+                if (spawner == null) spawner = plugin;
             }
             return spawner != null && !manager.isIgnoredPlugin(spawner) ? spawner : null;
         });
+    }
+
+    /** Nom du plugin d'une classe ; null pour une classe de Java, du serveur ou de ce plugin. */
+    private String pluginOf(Class<?> type) {
+        ClassLoader loader = type.getClassLoader();
+        if (loader == null || loader == serverLoader || loader == ownLoader) return null;
+        try {
+            return JavaPlugin.getProvidingPlugin(type).getName();
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // Bibliothèque chargée à part, ou plugin pas encore démarré
+            return null;
+        }
     }
 }

@@ -38,7 +38,6 @@ import java.util.logging.Level;
 
 public final class SHInventoryPages extends JavaPlugin {
 
-
     private static SHInventoryPages instance;
     private ConfigManager configManager;
     private DatabaseManager databaseManager;

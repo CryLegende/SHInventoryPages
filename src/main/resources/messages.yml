@@ -3,7 +3,6 @@
 # Préfixe ajouté devant chaque message (les messages ci-dessous portent déjà le leur)
 prefix: ""
 
-no_permission: "&7&l« &c&lSH &8&l» &7Vous n'avez pas la permission de faire cela."
 only_players: "&7&l« &c&lSH &8&l» &7Cette commande ne peut être exécutée que par des joueurs."
 player_not_found: "&7&l« &c&lSH &8&l» &7Le joueur &c%player% &7n'est pas connecté ou ses pages ne sont pas chargées."
 

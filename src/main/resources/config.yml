@@ -1,11 +1,11 @@
 #----------------------------------------------------#
 #            SHInventoryPages - Configuration        #
 #----------------------------------------------------#
-# Pages d'inventaire supplémentaires par joueur (pages de base, plus les pages obtenues par
-# /shinventorypages pages add), rangées en base de données ; débordement des objets donnés à un joueur à inventaire plein vers ses autres pages ; ramassage
-# vers les autres pages quand l'inventaire porté est plein ; objets donnés mis de côté quand l'inventaire et toutes les
-# pages sont pleins, livrés tout seuls dès qu'une place se libère ; historique de toutes les pages pour le staff ; menu
-# des pages du joueur (page portée en un clic, icône, nom et réserve de chaque page).
+# Pages d'inventaire supplémentaires par joueur (pages de base, plus les pages obtenues par /shinventorypages pages add),
+# rangées en base de données ; débordement des objets donnés à un joueur à inventaire plein vers ses autres pages ;
+# ramassage vers les autres pages quand l'inventaire porté est plein ; objets donnés mis de côté quand l'inventaire et
+# toutes les pages sont pleins, livrés tout seuls dès qu'une place se libère ; historique de toutes les pages pour le
+# staff ; menu des pages du joueur (page portée en un clic, icône, nom et réserve de chaque page).
 #
 # Sélecteur : clic droit = page suivante, clic gauche = page précédente, shift + clic = menu des pages, touche 1 à 9
 # au survol = page de ce numéro.
