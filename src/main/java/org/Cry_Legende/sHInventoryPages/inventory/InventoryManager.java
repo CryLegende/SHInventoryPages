@@ -97,6 +97,8 @@ public class InventoryManager implements ISHInventoryPagesAPI {
     // Concurrentes : avec les ticks de mondes en parallèle (DivineMC), ramassages et objets posés au sol arrivent sur le
     // fil du monde du joueur. Les entrées d'un joueur ne sont touchées que par le fil de son monde.
     private final Set<UUID> deferredSaves = ConcurrentHashMap.newKeySet();
+    /** Joueurs dont un objet est passé d'une page rangée à l'inventaire porté : fichier joueur et pages s'écrivent ensemble. */
+    private final Set<UUID> deferredAligned = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Integer> lastSwitchTick = new ConcurrentHashMap<>();
     private final Map<UUID, Deque<Reservation>> reservations = new ConcurrentHashMap<>();
     /**
@@ -609,6 +611,7 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         cache.remove(uuid);
         apiBlocks.remove(uuid);
         deferredSaves.remove(uuid);
+        deferredAligned.remove(uuid);
         lastSwitchTick.remove(uuid);
         lastAlignedSave.remove(uuid);
         alignedPending.remove(uuid);
@@ -1021,9 +1024,14 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (!plugin.isEnabled() || !deferredSaves.add(uuid)) return;
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!deferredSaves.remove(uuid)) return;
+            boolean aligned = deferredAligned.remove(uuid);
             PlayerInventoryData data = cache.get(uuid);
             if (data == null) return;
             Player player = Bukkit.getPlayer(uuid);
+            if (aligned && player != null) {
+                performAlignedSave(player, data);
+                return;
+            }
             if (player != null) captureLive(player, data);
             saveSnapshot(data, false);
         }, Math.max(1L, deferredSaveTicks));
@@ -2454,7 +2462,9 @@ public class InventoryManager implements ISHInventoryPagesAPI {
         if (data == null || switching.contains(uuid) || !pagesOpen(player)) return PageTake.NONE;
         PlayerInventoryData.StoredTake take = data.takeStored(item, Math.min(amount, SlotFiller.stackLimit(item)));
         if (take.taken() <= 0) return PageTake.NONE;
-        // Page modifiée et inventaire porté écrits ensemble peu après, comme après removeItems
+        // La page qui a perdu l'objet et l'inventaire porté qui le reçoit s'écrivent ensemble peu après : écrite seule, la
+        // page ferait disparaître l'objet à un arrêt brutal (l'inventaire porté est relu du fichier joueur)
+        deferredAligned.add(uuid);
         scheduleDeferredSave(uuid);
         ItemStack stack = take.sample().clone();
         stack.setAmount(take.taken());
