@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHInventoryPages.inventory;
 
 import org.Cry_Legende.sHInventoryPages.SHInventoryPages;
+import org.Cry_Legende.socle.Voile;
 import org.Cry_Legende.sHInventoryPages.api.ISHInventoryPagesAPI;
 import org.Cry_Legende.sHInventoryPages.api.PageTake;
 import org.Cry_Legende.sHInventoryPages.api.StoredPages;
@@ -2064,7 +2065,8 @@ public class InventoryManager implements ISHInventoryPagesAPI {
             item.setData(DataComponentTypes.ITEM_MODEL, model != null ? model : icon.getType().getKey());
             item.copyDataFrom(icon, InventoryManager::isIconDetail);
         }
-        return item;
+        // un menu qui voile les objets dont il ne veut pas laisse le sélecteur net : changer de page y sert encore
+        return Voile.net(item);
     }
 
     // =========================================================================

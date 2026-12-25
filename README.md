@@ -31,6 +31,8 @@ Pages d'inventaire supplémentaires, données par commande dans n'importe quel o
 
 Utilisé sur : **Opale**.
 
+- **Menus qui voilent l'inventaire** : le sélecteur de pages reste toujours net quand un autre plugin voile les objets qui ne conviennent pas (il porte le groupe de recharge `skyhand:net` du socle).
+
 ## Dépendances
 
 - Optionnelles : `SHLogs` (journal des restaurations ; sans lui, la console), `ViaVersion` (version du client, pour les dialogues), `PlaceholderAPI`, `WorldGuard` (drapeau `item-pickup` respecté par le ramassage vers les pages)
